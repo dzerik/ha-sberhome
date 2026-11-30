@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import ipaddress
 import secrets
 import struct
@@ -13,7 +14,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 
-from .errors import CastProtocolError
+from .errors import CastClockError, CastProtocolError
 
 _HEADER = struct.Struct("<BH")
 _STAMP = struct.Struct("<BHQ")
@@ -82,8 +83,15 @@ class ClockLease:
     def estimate(self) -> ClockEstimate:
         """Fail promptly when sync disappeared instead of using stale time forever."""
         if self._closed:
-            raise CastProtocolError("Audio clock lease is closed")
+            raise CastClockError("Audio clock lease is closed", diagnostic_code="clock_closed")
         return self._clock.estimate(self._host)
+
+    @property
+    def running_estimate(self) -> ClockEstimate:
+        """Allow bounded holdover after Start, without relaxing initial synchronization."""
+        if self._closed:
+            raise CastClockError("Audio clock lease is closed", diagnostic_code="clock_closed")
+        return self._clock.running_estimate(self._host)
 
     async def async_close(self) -> None:
         """Release the peer once; the last lease closes the shared socket."""
@@ -95,11 +103,46 @@ class ClockLease:
 EndpointFactory = Callable[[asyncio.DatagramProtocol], Awaitable[PtpEndpoint]]
 
 
+class _PtpEndpoint(asyncio.DatagramProtocol):
+    """Keep old/intentional transport closure callbacks out of a reused owner."""
+
+    def __init__(self, owner: asyncio.DatagramProtocol) -> None:
+        self._owner = owner
+        self.transport: asyncio.DatagramTransport | None = None
+        self._closed = False
+
+    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        if not self._closed:
+            self._owner.datagram_received(data, addr)
+
+    def error_received(self, exc: Exception) -> None:
+        if not self._closed:
+            self._owner.error_received(exc)
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        if not self._closed:
+            self._closed = True
+            self._owner.connection_lost(exc)
+
+    def sendto(self, data: bytes, addr: tuple[str, int]) -> None:
+        if self._closed:
+            raise OSError(errno.EBADF, "PTP endpoint is closed")
+        assert self.transport is not None
+        self.transport.sendto(data, addr)
+
+    def close(self) -> None:
+        self._closed = True
+        assert self.transport is not None
+        self.transport.close()
+
+
 async def _endpoint_factory(protocol: asyncio.DatagramProtocol) -> PtpEndpoint:
+    endpoint = _PtpEndpoint(protocol)
     transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
-        lambda: protocol, local_addr=("0.0.0.0", 10001)
+        lambda: endpoint, local_addr=("0.0.0.0", 10001)
     )
-    return cast(PtpEndpoint, transport)
+    endpoint.transport = cast(asyncio.DatagramTransport, transport)
+    return endpoint
 
 
 class StarPtpClock(asyncio.DatagramProtocol):
@@ -152,7 +195,9 @@ class StarPtpClock(asyncio.DatagramProtocol):
         except BaseException as error:
             await self._release(host)
             if isinstance(error, TimeoutError):
-                raise CastProtocolError("Audio clock synchronization timed out") from None
+                raise self._clock_error(
+                    host, "Audio clock synchronization timed out", "clock_timeout"
+                ) from None
             raise
 
     def estimate(self, host: str) -> ClockEstimate:
@@ -166,8 +211,10 @@ class StarPtpClock(asyncio.DatagramProtocol):
         """
         peer = self._peers.get(host)
         now = self._now()
-        if self._failure or peer is None or len(peer.samples) < 3:
-            raise CastProtocolError("Audio clock is not synchronized")
+        if self._failure:
+            raise self._clock_error(host, "Audio clock transport failed", "clock_transport_error")
+        if peer is None or len(peer.samples) < 3:
+            raise self._clock_error(host, "Audio clock is not synchronized", "clock_not_ready")
         samples = peer.samples
         low, high = max(s.low for s in samples), min(s.high for s in samples)
         newest = samples[-1].started_us
@@ -186,8 +233,55 @@ class StarPtpClock(asyncio.DatagramProtocol):
             or peer.accepted_us is None
             or not 0 <= now - peer.accepted_us <= 1_000_000
         ):
-            raise CastProtocolError("Audio clock synchronization is stale")
+            raise self._clock_error(host, "Audio clock synchronization is stale", "clock_stale")
         return peer.accepted
+
+    def _clock_error(self, host: str, message: str, code: str) -> CastClockError:
+        peer = self._peers.get(host)
+        samples = peer.samples if peer is not None else ()
+        age = (
+            self._now() - peer.accepted_us
+            if peer is not None and peer.accepted_us is not None
+            else None
+        )
+        width = (
+            min(sample.high for sample in samples) - max(sample.low for sample in samples)
+            if samples
+            else None
+        )
+        return CastClockError(
+            message,
+            diagnostic_code=code,
+            age_us=age,
+            sample_count=len(samples),
+            intersection_width_us=width,
+            sequence=peer.sequence if peer is not None else None,
+        )
+
+    def running_estimate(self, host: str) -> ClockEstimate:
+        """Hold an established clock for less than 10s since its last accepted sample.
+
+        The native TV StarPTP configuration uses a 10s master timeout. This is
+        a bounded running policy, not a claim about R2 firmware configuration:
+        Start still requires three consistent samples in 1s. Our measured R2
+        long-run drift was 1.91–5.85ppm, so short missing-probe bursts need not
+        abort already scheduled audio. No read, bad RTT or inconsistent window
+        can renew this deadline; only the normal validated estimator can.
+        """
+        try:
+            return self.estimate(host)
+        except CastClockError as error:
+            if error.diagnostic_code != "clock_stale":
+                raise
+            peer = self._peers.get(host)
+            if (
+                peer is not None
+                and peer.accepted is not None
+                and peer.accepted_us is not None
+                and 0 <= self._now() - peer.accepted_us < 10_000_000
+            ):
+                return peer.accepted
+            raise
 
     async def _run(self) -> None:
         try:
@@ -201,9 +295,26 @@ class StarPtpClock(asyncio.DatagramProtocol):
                     self._transport.sendto(_HEADER.pack(0x11, peer.sequence), (host, 10001))
                 await asyncio.sleep(self._interval)
         except OSError:
-            self._failure = True
-            for peer in self._peers.values():
-                peer.ready.set()
+            self._transport_failed()
+
+    def _transport_failed(self) -> None:
+        self._failure = True
+        for peer in self._peers.values():
+            peer.ready.set()
+
+    def error_received(self, exc: Exception) -> None:
+        # ICMP failures don't identify a peer on this shared socket. Only local
+        # descriptor/shutdown failures unambiguously invalidate every clock.
+        if (
+            self._peers
+            and isinstance(exc, OSError)
+            and exc.errno in (errno.EBADF, errno.ENOTSOCK, errno.ESHUTDOWN)
+        ):
+            self._transport_failed()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        if self._peers:
+            self._transport_failed()
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
         """Respond to receiver requests and correlate probes only for leased peers."""

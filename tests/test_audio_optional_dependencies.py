@@ -6,7 +6,7 @@ from homeassistant import setup
 from custom_components.sberhome.const import DOMAIN
 
 
-@pytest.mark.parametrize("optional_domain", ["zeroconf", "media_source"])
+@pytest.mark.parametrize("optional_domain", ["media_source"])
 async def test_gateway_setup_with_optional_audio_integration_failing_at_boot(
     hass, sberhome_integration, monkeypatch, optional_domain
 ):

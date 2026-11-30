@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,7 +16,7 @@ from uuid import uuid4
 from homeassistant.core import HomeAssistant, callback
 
 from .aiosber.exceptions import AuthError
-from .aiosber.sbercast import CastCertificateError
+from .aiosber.sbercast import CastCertificateError, CastProtocolError
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 CONF_AUDIO_OUTPUT = "audio_output"
 CONF_AUDIO_SOURCE_ID = "audio_source_id"
 SUPPORTED_PRODUCTS = frozenset({"sberboom-r2"})
+_LOGGER = logging.getLogger(__name__)
 
 
 class AudioError(Exception):
@@ -240,7 +242,9 @@ class SpeakerAudioManager:
                         state.error, state.available = error.code, False
                 else:
                     if state.enabled and not self._closed and serial not in self._tasks:
-                        state.available, state.error = True, None
+                        state.available = True
+                        if state.error != "audio_playback_failed":
+                            state.error = None
         self._notify()
 
     @callback
@@ -398,7 +402,6 @@ class SpeakerAudioManager:
             self._state(serial)
             state.state, state.error, state.position = "buffering", None, 0.0
             started: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-            started.add_done_callback(lambda done: None if done.cancelled() else done.exception())
             task = self.hass.async_create_background_task(
                 self._run(serial, source, started, test=test, resolve=resolve),
                 f"sberhome audio {serial}",
@@ -414,7 +417,10 @@ class SpeakerAudioManager:
             self._tasks[serial] = task
             self._notify()
         try:
-            await asyncio.wait_for(asyncio.shield(started), timeout=30)
+            # This invocation owns readiness as well as the transmission. Cancel
+            # readiness on timeout/caller cancellation before joining _run, so
+            # its cleanup cannot publish an error to an abandoned shielded future.
+            await asyncio.wait_for(started, timeout=30)
         except (TimeoutError, asyncio.CancelledError) as error:
             async with lock:
                 if self._tasks.get(serial) is task:
@@ -483,6 +489,20 @@ class SpeakerAudioManager:
                 started.set_exception(AudioError("audio_playback_failed"))
             raise
         except Exception as error:
+            if isinstance(error, CastProtocolError):
+                _LOGGER.warning(
+                    "Local audio transport failed: kind=%s "
+                    "received_close=%s sent_close=%s errno=%s "
+                    "clock_age_us=%s clock_samples=%s clock_width_us=%s clock_seq=%s",
+                    error.diagnostic_code,
+                    getattr(error, "ws_close_code", None),
+                    getattr(error, "ws_sent_close_code", None),
+                    getattr(error, "errno", None),
+                    getattr(error, "age_us", None),
+                    getattr(error, "sample_count", None),
+                    getattr(error, "intersection_width_us", None),
+                    getattr(error, "sequence", None),
+                )
             code = error.code if isinstance(error, AudioError) else "audio_playback_failed"
             state.error = code
             if not started.done():

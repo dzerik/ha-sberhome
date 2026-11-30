@@ -10,5 +10,9 @@
 
 ## 3. Проверка и установка
 - [x] Полный pytest>=99%, Ruff/mypy, strict OpenSpec и независимое review.
-- [ ] Аппаратные тесты файлов/TTS/Stop/replace/длительной передачи.
-- [ ] Backup, установка на root@192.168.1.40, restart и post-start validation.
+- [x] Аппаратные тесты файлов/TTS/Stop/replace/длительной передачи.
+- [x] Backup, установка на root@192.168.1.40, restart и post-start validation.
+
+Результаты: [приёмка](../../../../docs/research/2026-12-01-local-audio-validation.md).
+3363теста наPython3.13/3.14,99.26%; нативныйHA30:09, полныйMP3/Piper/Stop/replace,
+финальная сборка233файла сверена с установленным кодом. Слышимость отделена от передачи.

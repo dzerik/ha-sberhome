@@ -78,8 +78,9 @@ async def test_timeout_removes_peer_and_closes_socket():
         return endpoint
 
     clock = StarPtpClock(endpoint_factory=factory, timeout=0.01, probe_interval=0.001)
-    with pytest.raises(CastProtocolError):
+    with pytest.raises(CastProtocolError) as raised:
         await clock.async_acquire("10.0.0.1")
+    assert raised.value.diagnostic_code == "clock_timeout"
     assert endpoints[0].closed
     await clock.async_close()
 
@@ -124,8 +125,9 @@ async def test_probe_transport_failure_wakes_acquire_and_closes_socket():
         return endpoint
 
     clock = StarPtpClock(endpoint_factory=factory, timeout=0.01)
-    with pytest.raises(CastProtocolError):
+    with pytest.raises(CastProtocolError) as raised:
         await clock.async_acquire("10.0.0.1")
+    assert raised.value.diagnostic_code == "clock_transport_error"
     assert endpoints[0].closed
 
 
@@ -145,8 +147,10 @@ async def test_default_endpoint_binds_one_well_known_udp_port(monkeypatch):
     monkeypatch.setattr(
         module.asyncio, "get_running_loop", lambda: SimpleNamespace(create_datagram_endpoint=create)
     )
-    assert await module._endpoint_factory(protocol) is endpoint
-    assert bindings == [(protocol, {"local_addr": ("0.0.0.0", 10001)})]
+    resolved = await module._endpoint_factory(protocol)
+    assert resolved.transport is endpoint
+    assert bindings[0][1] == {"local_addr": ("0.0.0.0", 10001)}
+    assert bindings[0][0] is resolved
 
 
 async def test_failed_endpoint_creation_leaves_no_peer_reference():
@@ -307,3 +311,269 @@ async def test_captured_wifi_rtt_spike_does_not_discard_recent_agreed_clock():
     with pytest.raises(CastProtocolError, match="stale"):
         _ = lease.estimate
     await lease.async_close()
+
+
+async def test_clock_failures_expose_static_safe_diagnostic_categories():
+    now = [1_000_000]
+
+    async def factory(protocol):
+        return ClockEndpoint(protocol, now)
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    with pytest.raises(CastProtocolError) as raised:
+        clock.estimate("10.0.0.1")
+    assert raised.value.diagnostic_code == "clock_not_ready"
+    lease = await clock.async_acquire("10.0.0.1")
+    now[0] += 1_000_001
+    with pytest.raises(CastProtocolError) as raised:
+        _ = lease.estimate
+    assert raised.value.diagnostic_code == "clock_stale"
+    await lease.async_close()
+    with pytest.raises(CastProtocolError) as raised:
+        _ = lease.estimate
+    assert raised.value.diagnostic_code == "clock_closed"
+
+
+async def test_running_holdover_has_fixed_ten_second_deadline_and_fresh_series_recovers():
+    now = [1_000_000]
+    endpoints = []
+
+    async def factory(protocol):
+        endpoint = ClockEndpoint(protocol, now)
+        endpoints.append(endpoint)
+        return endpoint
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    lease = await clock.async_acquire("10.0.0.1")
+    accepted = lease.estimate
+    endpoints[0].reply = False
+    try:
+        now[0] = 2_000_001
+        with pytest.raises(CastProtocolError) as raised:
+            _ = lease.estimate
+        assert raised.value.diagnostic_code == "clock_stale"
+        assert lease.running_estimate == accepted
+        now[0] = 10_999_999
+        assert lease.running_estimate == accepted
+        assert lease.running_estimate == accepted
+        now[0] = 11_000_000
+        with pytest.raises(CastProtocolError) as raised:
+            _ = lease.running_estimate
+        assert raised.value.age_us == 10_000_000
+        assert 0 <= raised.value.sequence < 65536
+        assert raised.value.sample_count == 3
+        assert raised.value.intersection_width_us == 0
+        endpoints[0].reply = True
+
+        async def recovered():
+            while True:
+                try:
+                    return lease.estimate
+                except CastProtocolError:
+                    await asyncio.sleep(0.001)
+
+        assert await asyncio.wait_for(recovered(), 1) == accepted
+        assert lease.running_estimate == accepted
+    finally:
+        await lease.async_close()
+    with pytest.raises(CastProtocolError) as raised:
+        _ = lease.running_estimate
+    assert raised.value.diagnostic_code == "clock_closed"
+
+
+async def test_bad_rtt_and_inconsistent_offsets_cannot_extend_running_holdover():
+    now = [1_000_000]
+    endpoints = []
+
+    async def factory(protocol):
+        endpoint = ClockEndpoint(protocol, now)
+        endpoints.append(endpoint)
+        return endpoint
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    lease = await clock.async_acquire("10.0.0.1")
+    accepted = lease.estimate
+    endpoint = endpoints[0]
+    endpoint.reply = False
+    try:
+        now[0] = 6_000_000
+        await asyncio.sleep(0.002)
+        sequence = struct.unpack("<BH", endpoint.sent[-1][0])[1]
+        now[0] += 200_000
+        clock.datagram_received(struct.pack("<BHQ", 0x12, sequence, 5_900_000), ("10.0.0.1", 10001))
+        assert lease.running_estimate == accepted
+        now[0] = 8_000_000
+        await asyncio.sleep(0.002)
+        sequence = struct.unpack("<BH", endpoint.sent[-1][0])[1]
+        now[0] += 1_000
+        clock.datagram_received(
+            struct.pack("<BHQ", 0x12, sequence, 10_000_000), ("10.0.0.1", 10001)
+        )
+        assert lease.running_estimate == accepted
+        now[0] = 11_000_000
+        with pytest.raises(CastProtocolError) as raised:
+            _ = lease.running_estimate
+        assert raised.value.diagnostic_code == "clock_stale"
+        assert raised.value.age_us == 10_000_000
+        assert raised.value.intersection_width_us < 0
+    finally:
+        await lease.async_close()
+
+
+async def test_running_holdover_never_masks_missing_initial_sync_or_socket_failure():
+    now = [1_000_000]
+    endpoints = []
+
+    async def factory(protocol):
+        endpoint = ClockEndpoint(protocol, now)
+        endpoints.append(endpoint)
+        return endpoint
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    with pytest.raises(CastProtocolError) as raised:
+        clock.running_estimate("10.0.0.1")
+    assert raised.value.diagnostic_code == "clock_not_ready"
+    assert raised.value.age_us is None
+    assert raised.value.sample_count == 0
+    assert raised.value.intersection_width_us is None
+    lease = await clock.async_acquire("10.0.0.1")
+
+    def fail(packet, address):
+        raise OSError("network failed")
+
+    endpoints[0].sendto = fail
+    await asyncio.sleep(0.005)
+    with pytest.raises(CastProtocolError) as raised:
+        _ = lease.running_estimate
+    assert raised.value.diagnostic_code == "clock_transport_error"
+    assert raised.value.age_us == 0
+    assert raised.value.sample_count == 3
+    await lease.async_close()
+
+
+@pytest.mark.parametrize("number", [9, 88, 108])
+async def test_fatal_datagram_error_callback_invalidates_both_clock_modes(number):
+    now = [1_000_000]
+
+    async def factory(protocol):
+        return ClockEndpoint(protocol, now)
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    lease = await clock.async_acquire("10.0.0.1")
+    clock.error_received(OSError(number, "unsafe OS detail"))
+    try:
+        for read in (lambda: lease.estimate, lambda: lease.running_estimate):
+            with pytest.raises(CastProtocolError) as raised:
+                read()
+            assert raised.value.diagnostic_code == "clock_transport_error"
+            assert raised.value.age_us == 0
+    finally:
+        await lease.async_close()
+
+
+@pytest.mark.parametrize("number", [111, 101, 113])
+async def test_unattributed_icmp_error_does_not_poison_other_peer_clock(number):
+    now = [1_000_000]
+
+    async def factory(protocol):
+        return ClockEndpoint(protocol, now)
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    one, two = await asyncio.gather(
+        clock.async_acquire("10.0.0.1"), clock.async_acquire("10.0.0.2")
+    )
+    clock.error_received(OSError(number, "an unspecified peer is unreachable"))
+    assert one.estimate.offset_us == 100_000
+    assert two.running_estimate.offset_us == -200_000
+    await one.async_close()
+    await two.async_close()
+
+
+@pytest.mark.parametrize("error", [None, OSError(9, "unsafe close detail")])
+async def test_unexpected_datagram_connection_lost_is_immediately_fatal(error):
+    now = [1_000_000]
+
+    async def factory(protocol):
+        return ClockEndpoint(protocol, now)
+
+    clock = StarPtpClock(endpoint_factory=factory, now_us=lambda: now[0], probe_interval=0.001)
+    lease = await clock.async_acquire("10.0.0.1")
+    clock.connection_lost(error)
+    try:
+        with pytest.raises(CastProtocolError) as raised:
+            _ = lease.running_estimate
+        assert raised.value.diagnostic_code == "clock_transport_error"
+    finally:
+        await lease.async_close()
+
+
+async def test_native_endpoint_callback_bridge_keeps_old_close_out_of_reopened_owner(monkeypatch):
+    from types import SimpleNamespace
+
+    from custom_components.sberhome.aiosber.sbercast import clock as module
+
+    now = [1_000_000]
+    endpoints = []
+
+    async def create(factory, **kwargs):
+        protocol = factory()
+        transport = ClockEndpoint(protocol, now)
+        endpoints.append((protocol, transport))
+        return transport, protocol
+
+    monkeypatch.setattr(
+        module.asyncio, "get_running_loop", lambda: SimpleNamespace(create_datagram_endpoint=create)
+    )
+    clock = StarPtpClock(now_us=lambda: now[0], probe_interval=0.001)
+    first = await clock.async_acquire("10.0.0.1")
+    old_protocol, old_transport = endpoints[0]
+    old_protocol.error_received(OSError(113, "unattributed ICMP"))
+    assert first.running_estimate.offset_us == 100_000
+    await first.async_close()
+    assert old_transport.closed
+    second = await clock.async_acquire("10.0.0.1")
+    # These are actual asyncio callbacks from a previous endpoint, delivered
+    # after a new transport has already been acquired by the same clock owner.
+    old_protocol.connection_lost(OSError(9, "late close"))
+    old_protocol.error_received(OSError(9, "late error"))
+    old_protocol.datagram_received(b"ignored", ("10.0.0.1", 10001))
+    assert second.estimate.offset_us == 100_000
+    current_protocol, current_transport = endpoints[1]
+    current_protocol.connection_lost(None)
+    with pytest.raises(CastProtocolError) as raised:
+        _ = second.running_estimate
+    assert raised.value.diagnostic_code == "clock_transport_error"
+    with pytest.raises(OSError):
+        current_protocol.sendto(b"probe", ("10.0.0.1", 10001))
+    await second.async_close()
+    assert current_transport.closed
+
+
+async def test_datagram_callback_failure_wakes_pending_startup_and_closes(monkeypatch):
+    from types import SimpleNamespace
+
+    from custom_components.sberhome.aiosber.sbercast import clock as module
+
+    created = asyncio.Event()
+    endpoints = []
+
+    async def create(factory, **kwargs):
+        protocol = factory()
+        transport = ClockEndpoint(protocol, [1_000_000])
+        transport.reply = False
+        endpoints.append((protocol, transport))
+        created.set()
+        return transport, protocol
+
+    monkeypatch.setattr(
+        module.asyncio, "get_running_loop", lambda: SimpleNamespace(create_datagram_endpoint=create)
+    )
+    clock = StarPtpClock(probe_interval=0.001)
+    pending = asyncio.create_task(clock.async_acquire("10.0.0.1"))
+    await asyncio.wait_for(created.wait(), 1)
+    protocol, transport = endpoints[0]
+    protocol.error_received(OSError(9, "descriptor gone"))
+    with pytest.raises(CastProtocolError) as raised:
+        await asyncio.wait_for(pending, 1)
+    assert raised.value.diagnostic_code == "clock_transport_error"
+    assert transport.closed

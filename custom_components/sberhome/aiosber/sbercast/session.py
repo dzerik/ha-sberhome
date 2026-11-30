@@ -38,6 +38,50 @@ class CastCounters:
     bytes_sent: int = 0
 
 
+class CastTransportError(CastProtocolError):
+    """Credential-free transport metadata; never retain the source exception."""
+
+    def __init__(
+        self,
+        diagnostic_code: str,
+        *,
+        ws_close_code: int | None = None,
+        ws_sent_close_code: int | None = None,
+        errno: int | None = None,
+    ) -> None:
+        super().__init__(f"Local audio transport failed ({diagnostic_code})")
+        self.diagnostic_code = diagnostic_code
+        self.ws_close_code = ws_close_code
+        self.ws_sent_close_code = ws_sent_close_code
+        self.errno = errno
+
+    @classmethod
+    def from_error(cls, error: Exception) -> CastTransportError:
+        from websockets.exceptions import ConnectionClosed
+
+        name = type(error).__name__
+        if not name.isascii() or not name.isidentifier() or len(name) > 80:
+            name = "Exception"
+        received_code = sent_code = None
+        if isinstance(error, ConnectionClosed):
+            # Use public rcvd/sent, avoiding the deprecated error.code property.
+            # Reasons may contain arbitrary peer payloads and are never copied.
+            received = 1006 if error.rcvd is None else error.rcvd.code
+            sent = None if error.sent is None else error.sent.code
+            if (
+                isinstance(received, int)
+                and not isinstance(received, bool)
+                and 1000 <= received <= 4999
+            ):
+                received_code = int(received)
+            if isinstance(sent, int) and not isinstance(sent, bool) and 1000 <= sent <= 4999:
+                sent_code = int(sent)
+        os_errno = error.errno if isinstance(error, OSError) else None
+        if not isinstance(os_errno, int) or isinstance(os_errno, bool):
+            os_errno = None
+        return cls(name, ws_close_code=received_code, ws_sent_close_code=sent_code, errno=os_errno)
+
+
 class SberCastSession:
     """One session; the caller serializes replacement with async_stop/async_close.
 
@@ -110,9 +154,13 @@ class SberCastSession:
                         if result is not None:
                             break
             except TimeoutError:
-                raise CastProtocolError("Audio command acknowledgement timed out") from None
+                raise CastProtocolError(
+                    "Audio command acknowledgement timed out", diagnostic_code="ack_timeout"
+                ) from None
             if result:
-                raise CastProtocolError("Audio command rejected by receiver")
+                raise CastProtocolError(
+                    "Audio command rejected by receiver", diagnostic_code="ack_rejected"
+                )
 
     async def _alive(self, ws: CastWebSocket, ids: bytes) -> None:
         while True:
@@ -130,10 +178,10 @@ class SberCastSession:
         await asyncio.sleep(0.5)  # ACK precedes native asynchronous receiver initialization.
         send_start = time.monotonic()
         async for frame in frames:
-            # Refuse stale clocks instead of sustaining a long stream after lost sync.
-            _ = lease.estimate
             index = self._counters.frames_sent
             await asyncio.sleep(max(0, send_start + index * 0.02 - time.monotonic()))
+            # Scheduling can cross the deadline: validate after pacing, before send.
+            _ = lease.running_estimate
             await udp.async_send(wire.audio_packet(frame, index))
             self._counters = CastCounters(index + 1, (index + 1) * 168)
             if on_progress is not None:
@@ -163,6 +211,7 @@ class SberCastSession:
         ids = wire.session_ids(self._source_id, session_id)
         stop_needed = False
         succeeded = False
+        failure: CastTransportError | None = None
         try:
             ws = await self._connect()
             lease = await self._clock.async_acquire(self._host)
@@ -187,8 +236,8 @@ class SberCastSession:
             succeeded = True
         except (CastAuthError, CastProtocolError):
             raise
-        except Exception:
-            raise CastProtocolError("Local audio transport failed") from None
+        except Exception as error:
+            failure = CastTransportError.from_error(error)
         finally:
 
             async def cleanup() -> None:
@@ -220,7 +269,9 @@ class SberCastSession:
                             if ws is not None:
                                 await ws.close()
                 if stop_error is not None and succeeded:
-                    raise CastProtocolError("Audio stop acknowledgement failed") from None
+                    raise CastProtocolError(
+                        "Audio stop acknowledgement failed", diagnostic_code="stop_ack_failed"
+                    ) from None
 
             cleanup_task = asyncio.create_task(cleanup())
             try:
@@ -231,6 +282,9 @@ class SberCastSession:
                     raise
             finally:
                 self._owner = None
+        if failure is not None:
+            # Raise outside except so even __context__ cannot expose peer reasons.
+            raise failure from None
 
     async def async_stop(self) -> None:
         """Cancel preparation/streaming and wait until all resources are released."""

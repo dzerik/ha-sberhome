@@ -32,7 +32,7 @@
 Files: openspec/changes/add-local-audio-output/*, этот план, CHANGELOG.md, version files.
 - [x] Согласовать сущности и UX в диалоге; самостоятельное выполнение разрешено.
 - [x] Проверить baseline:3109passed,99.23% coverage.
-- [ ] Зафиксировать спецификацию/план, strict OpenSpec; commit docs с beta bump.
+- [x] Зафиксировать спецификацию/план, strict OpenSpec; commit docs с beta bump.
 
 ## Task 2: Standalone SberCast
 
@@ -40,18 +40,18 @@ Create aiosber/sbercast/{__init__,wire,backend,clock,session}.py и tests/aiosbe
 Consumes: existing HttpTransport/SberID bearer; async iterator[bytes] Opus.
 Produces: SberCastBackend.list_devices(source_id), CastDevice(serial/product/canonical ID/certificate/token),
 SberCastSession(host,device,source_id).play(frames)/stop()/aclose().
-- [ ] Написать RED wire/expiry/fingerprint/clock/session tests по research.
-- [ ] Реализовать backend auth, pinned WSS, PTP, Start/Alive/Stop с отменой и replace.
-- [ ] Запустить targeted pytest, Ruff/mypy; сохранить результаты review.
+- [x] Написать RED wire/expiry/fingerprint/clock/session tests по research.
+- [x] Реализовать backend auth, pinned WSS, PTP, Start/Alive/Stop с отменой и replace.
+- [x] Запустить targeted pytest, Ruff/mypy; сохранить результаты review.
 
 ## Task 3: Потоковый codec
 
 Create aiosber/audio/{__init__,codec}.py и tests/aiosber/audio/.
 Consumes: URL HTTP(S) либо подготовленный локальный media source stream, injectable HTTP client.
 Produces: AudioStream с async iterator160byte Opus, metadata, cancellation/aclose.
-- [ ] RED: decode/resample mono/stereo, CBR size, long input bounded queue, cancellation.
-- [ ] PyAV backend вне event loop, проверка runtime codec, HTTP streaming без shell.
-- [ ] Реальные encode/decode fixture tests; совместимые wheels amd64/aarch64; targeted lint/types.
+- [x] RED: decode/resample mono/stereo, CBR size, long input bounded queue, cancellation.
+- [x] PyAV backend вне event loop, проверка runtime codec, HTTP streaming без shell.
+- [x] Реальные encode/decode fixture tests; совместимые wheels amd64/aarch64; targeted lint/types.
 
 ## Task 4: HA runtime и UX
 
@@ -59,16 +59,26 @@ Create audio.py/audio_entities.py; modify lifecycle __init__/coordinator, platfo
 websocket_api/staros.py, speaker-settings.js, strings/translations.
 Consumes: SberCastBackend/Session и AudioStream; existing settings bearer.
 Produces: per-device manager enable/play/stop/test/status; один MediaPlayerEntity.
-- [ ] RED HA enable/options/registry/Media Source/tts.speak/disable/unload tests.
-- [ ] Инъекция auth/HTTP/discovery, serial mapping, lazy startup и ownership.
-- [ ] MediaPlayer play/browse/stop, config switch/test/sensor и existing panel UI.
-- [ ] Проверить all5locales, ошибки/редакцию, существующие TV/surrogate tests.
+- [x] RED HA enable/options/registry/Media Source/tts.speak/disable/unload tests.
+- [x] Инъекция auth/HTTP/discovery, serial mapping, lazy startup и ownership.
+- [x] MediaPlayer play/browse/stop, config switch/test/sensor и existing panel UI.
+- [x] Проверить all5locales, ошибки/редакцию, существующие TV/surrogate tests.
 
 ## Task 5: Review, аппаратная проверка и установка
 
-- [ ] Полный pytest>=99%, Ruff format/check, mypy и strict OpenSpec.
-- [ ] Независимое review всей реализации; исправить существенные замечания.
-- [ ] Аппаратно проверить короткий/полный файл, TTS, длительный поток, Stop/replace и повтор.
-- [ ] Backup установленного кода вне custom_components, установка архива, config check и restart.
-- [ ] Проверить integration version, entities, отсутствие ошибок в логах и воспроизведение через HA.
-- [ ] Обновить USAGE/CHANGELOG/spec validation и память; сообщить результат и непроверенные свойства.
+- [x] Полный pytest>=99%, Ruff format/check, mypy и strict OpenSpec.
+- [x] Независимое review всей реализации; исправить существенные замечания.
+- [x] Аппаратно проверить короткий/полный файл, TTS, длительный поток, Stop/replace и повтор.
+- [x] Backup установленного кода вне custom_components, установка архива, config check и restart.
+- [x] Проверить integration version, entities, отсутствие ошибок в логах и воспроизведение через HA.
+- [x] Обновить USAGE/CHANGELOG/spec validation и память; сообщить результат и непроверенные свойства.
+
+
+## Результаты исполнения
+
+Реализация и аппаратная приёмка завершены для R2. Полный протокол проверки,
+найденные ограничения и различие между передачей и слышимостью записаны в
+[отчёте](../../research/2026-12-01-local-audio-validation.md).
+3363теста прошли наPython3.13 и3.14 с99.26%покрытия; Ruff/mypy/hassfest чисты.
+Сборка6.5.0b2 установлена и сверена по233файлам. Выпуск беты выполняется после
+финальных проверок GitHub; установка и credentials не требуют повторного сопряжения.

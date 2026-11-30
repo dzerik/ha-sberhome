@@ -56,7 +56,20 @@ class SberAudioEntity(Entity):
         """Link existing account devices without replacing their DTO metadata."""
         identifiers = {(DOMAIN, self.serial)}
         hass = getattr(self, "hass", None)
-        if hass is not None and dr.async_get(hass).async_get_device(identifiers=identifiers):
+        if hass is None:
+            return self._attr_device_info
+        registry = dr.async_get(hass)
+        scoped_lookup = getattr(registry, "async_get_device_by_identifier", None)
+        if callable(scoped_lookup):
+            entry_id = getattr(getattr(self.owner, "entry", None), "entry_id", None)
+            if entry_id is None:
+                return self._attr_device_info
+            device = scoped_lookup((DOMAIN, self.serial), entry_id)
+        else:
+            # Older HA has only the legacy, unscoped lookup.
+            legacy_lookup = getattr(registry, "async_get_device", None)
+            device = legacy_lookup(identifiers=identifiers) if callable(legacy_lookup) else None
+        if device is not None:
             return DeviceInfo(identifiers=identifiers)
         return self._attr_device_info
 

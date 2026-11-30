@@ -67,6 +67,10 @@ class Datagram:
 class Lease:
     estimate = ClockEstimate(100_000, 20, 3)
 
+    @property
+    def running_estimate(self):
+        return self.estimate
+
     def __init__(self):
         self.closed = False
 
@@ -307,8 +311,9 @@ async def test_stop_failure_after_eof_is_reported_after_all_resources_close():
         await original(raw)
 
     harness.ws.send = send
-    with pytest.raises(CastProtocolError, match="stop"):
+    with pytest.raises(CastProtocolError, match="stop") as raised:
         await harness.session.async_play(frames())
+    assert raised.value.diagnostic_code == "stop_ack_failed"
     assert harness.ws.closed and harness.udp.closed and harness.clock.leases[0].closed
 
 
@@ -341,3 +346,150 @@ async def test_second_cancellation_cannot_interrupt_stop_cleanup():
     with pytest.raises(asyncio.CancelledError):
         await task
     assert harness.ws.closed and harness.udp.closed and harness.clock.leases[0].closed
+
+
+@pytest.mark.parametrize(
+    "kind,expected_class,received,sent,errno",
+    [
+        ("udp", "ConnectionRefusedError", None, None, 111),
+        ("server_close", "ConnectionClosedError", 4001, 1000, None),
+        ("ping_timeout", "ConnectionClosedError", 1006, 1011, None),
+        ("source", "RuntimeError", None, None, None),
+    ],
+)
+async def test_transport_failure_preserves_safe_class_and_close_codes_without_secret(
+    kind, expected_class, received, sent, errno
+):
+    import json
+
+    from websockets.exceptions import ConnectionClosedError
+    from websockets.frames import Close
+
+    secret = "JWT-or-server-reason-must-not-leak"
+    harness = Harness()
+    if kind == "udp":
+        error = ConnectionRefusedError(111, secret)
+    elif kind == "server_close":
+        error = ConnectionClosedError(Close(4001, secret), Close(1000, secret), True)
+    elif kind == "ping_timeout":
+        error = ConnectionClosedError(None, Close(1011, secret))
+    else:
+        error = RuntimeError(secret)
+
+    async def fail_recv():
+        raise error
+
+    async def fail_send(packet):
+        raise error
+
+    if kind in {"server_close", "ping_timeout"}:
+        harness.ws.recv = fail_recv
+    else:
+        harness.udp.async_send = fail_send
+    with pytest.raises(CastProtocolError) as raised:
+        await harness.session.async_play(frames())
+    failure = raised.value
+    assert failure.diagnostic_code == expected_class
+    assert failure.ws_close_code == received
+    assert failure.ws_sent_close_code == sent
+    assert failure.errno == errno
+    assert secret not in str(failure) + repr(failure) + json.dumps(vars(failure))
+    assert failure.__context__ is None
+    assert harness.ws.closed and harness.udp.closed and harness.clock.leases[0].closed
+
+
+def test_failure_metadata_rejects_malformed_class_names_and_close_codes():
+    import json
+
+    from websockets.exceptions import ConnectionClosedError
+    from websockets.frames import Close
+
+    from custom_components.sberhome.aiosber.sbercast.session import CastTransportError
+
+    secret = "private payload"
+    failure = CastTransportError.from_error(type("untrusted class name", (Exception,), {})(secret))
+    assert failure.diagnostic_code == "Exception"
+    failure = CastTransportError.from_error(ConnectionClosedError(Close(999999, secret), None))
+    assert failure.ws_close_code is None
+    assert failure.ws_sent_close_code is None
+    assert secret not in str(failure) + json.dumps(vars(failure))
+
+
+@pytest.mark.parametrize("rejected,expected", [(True, "ack_rejected"), (False, "ack_timeout")])
+async def test_ack_failures_have_safe_static_diagnostic_codes(monkeypatch, rejected, expected):
+    from custom_components.sberhome.aiosber.sbercast import session
+
+    monkeypatch.setattr(session, "COMMAND_TIMEOUT", 0.01)
+    monkeypatch.setattr(session, "STOP_TIMEOUT", 0.01)
+    harness = Harness()
+    harness.ws.reject = rejected
+    harness.ws.no_ack = not rejected
+    with pytest.raises(CastProtocolError) as raised:
+        await harness.session.async_play(frames())
+    assert raised.value.diagnostic_code == expected
+    assert harness.ws.closed and harness.udp.closed
+
+
+def test_generic_protocol_error_has_static_default_diagnostic_code():
+    error = CastProtocolError("safe message")
+    assert error.diagnostic_code == "protocol_error"
+
+
+async def test_running_sender_does_not_reapply_strict_startup_clock_deadline():
+    harness = Harness()
+
+    class RunningLease(Lease):
+        @property
+        def estimate(self):
+            if harness.udp.packets:
+                raise CastProtocolError("Strict clock expired", diagnostic_code="clock_stale")
+            return ClockEstimate(100_000, 20, 3)
+
+        @property
+        def running_estimate(self):
+            return ClockEstimate(100_000, 20, 3)
+
+    async def acquire(host):
+        lease = RunningLease()
+        harness.clock.leases.append(lease)
+        return lease
+
+    harness.clock.async_acquire = acquire
+    await harness.session.async_play(frames())
+    assert len(harness.udp.packets) == 2
+    assert harness.session.counters.frames_sent == 2
+    assert harness.clock.leases[0].closed
+
+
+async def test_running_deadline_is_checked_after_pacing_before_udp(monkeypatch):
+    from types import SimpleNamespace
+
+    from custom_components.sberhome.aiosber.sbercast import session
+
+    harness = Harness()
+    clock_us = [9_499_900]
+    reads = []
+    sleeps = []
+
+    class BoundaryLease:
+        @property
+        def running_estimate(self):
+            reads.append(clock_us[0])
+            if clock_us[0] >= 10_000_000:
+                raise CastProtocolError("Holdover expired", diagnostic_code="clock_stale")
+            return ClockEstimate(100_000, 20, 3)
+
+    async def sleep(delay):
+        sleeps.append(delay)
+        # Receiver warmup leaves100us of holdover. Even sleep(0) can resume
+        # after a scheduling delay that crosses the actual measurement deadline.
+        clock_us[0] = 9_999_900 if len(sleeps) == 1 else 10_000_100
+
+    monkeypatch.setattr(session, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(session, "time", SimpleNamespace(monotonic=lambda: clock_us[0] / 1_000_000))
+    with pytest.raises(CastProtocolError) as raised:
+        await harness.session._send(frames(1), harness.udp, BoundaryLease(), 20.0, None)
+    assert raised.value.diagnostic_code == "clock_stale"
+    assert reads == [10_000_100]
+    assert harness.udp.packets == []
+    assert harness.session.counters.frames_sent == 0

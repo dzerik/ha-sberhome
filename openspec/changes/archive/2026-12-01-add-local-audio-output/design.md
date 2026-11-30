@@ -167,3 +167,13 @@ root@192.168.1.40 разрешена пользователем: backup кода
 доставку TTS на HA2026.11.3. Это обязательные проверки реализации; результаты пока
 не объявлены успешными. Обратный микрофон и manufacturer enrollment не нужны
 для аудиовыхода и не входят в изменение.
+
+
+## Platform dependency decision (2026-12-01)
+
+Use the public HA shared Zeroconf getter and declare `after_dependencies: [zeroconf]`.
+Do not construct or close a private AsyncZeroconf inside HA: its constructor may
+be redirected to the shared HA engine. A failure of Zeroconf itself during HA boot
+can block SberHome through HA dependency scheduling; this platform prerequisite is
+accepted. It is distinct from an absent LAN speaker or failed audio/auth/codec
+preflight, which does not stop the Gateway. Media Source remains optional.

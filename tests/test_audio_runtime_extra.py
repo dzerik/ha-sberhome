@@ -718,3 +718,52 @@ async def test_source_failure_allows_next_playback(runtime_factory):
     await env.owner.async_play("SN1", "https://example.test/valid")
     await env.owner.hass.async_block_till_done(wait_background_tasks=True)
     assert env.owner.states["SN1"].error is None
+
+
+async def test_transport_warning_exposes_only_safe_failure_metadata(runtime_factory, caplog):
+    from custom_components.sberhome.aiosber.sbercast.session import CastTransportError
+
+    env = runtime_factory(options={"audio_output": {"SN1": True}})
+    env.playback_error = CastTransportError.from_error(ConnectionRefusedError(111, SECRET))
+    with pytest.raises(AudioError, match="audio_playback_failed"):
+        await env.owner.async_play("SN1", "https://example.test/track")
+    assert "kind=ConnectionRefusedError" in caplog.text and "errno=111" in caplog.text
+    assert SECRET not in caplog.text
+
+
+async def test_failed_track_diagnostic_survives_silent_connectivity_check(runtime_factory, caplog):
+    from custom_components.sberhome.aiosber.sbercast import CastProtocolError
+
+    env = runtime_factory(options={"audio_output": {"SN1": True}})
+    env.playback_error = CastProtocolError(SECRET)
+    with pytest.raises(AudioError, match="audio_playback_failed"):
+        await env.owner.async_play("SN1", "https://example.test/track")
+    await env.owner.hass.async_block_till_done(wait_background_tasks=True)
+    await env.owner.async_initialize()
+    assert env.owner.states["SN1"].available
+    assert env.owner.states["SN1"].error == "audio_playback_failed"
+    assert "kind=protocol_error" in caplog.text and SECRET not in caplog.text
+    env.playback_error = None
+    await env.owner.async_play("SN1", "https://example.test/valid")
+    assert env.owner.states["SN1"].error is None
+
+
+async def test_clock_warning_keeps_relative_failure_evidence_without_message(
+    runtime_factory, caplog
+):
+    from custom_components.sberhome.aiosber.sbercast.errors import CastClockError
+
+    env = runtime_factory(options={"audio_output": {"SN1": True}})
+    env.playback_error = CastClockError(
+        SECRET,
+        diagnostic_code="clock_stale",
+        age_us=10_000_000,
+        sample_count=3,
+        intersection_width_us=-42,
+        sequence=0,
+    )
+    with pytest.raises(AudioError, match="audio_playback_failed"):
+        await env.owner.async_play("SN1", "https://example.test/track")
+    assert "kind=clock_stale" in caplog.text and "clock_age_us=10000000" in caplog.text
+    assert "clock_samples=3" in caplog.text and "clock_width_us=-42" in caplog.text
+    assert "clock_seq=0" in caplog.text and SECRET not in caplog.text

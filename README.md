@@ -8,7 +8,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/dzerik/ha-sberhome/ci.yml?label=CI&branch=main)](https://github.com/dzerik/ha-sberhome/actions/workflows/ci.yml)
 [![HACS Validation](https://img.shields.io/github/actions/workflow/status/dzerik/ha-sberhome/hacs.yml?label=HACS&branch=main)](https://github.com/dzerik/ha-sberhome/actions/workflows/hacs.yml)
 [![Hassfest](https://img.shields.io/github/actions/workflow/status/dzerik/ha-sberhome/hassfest.yml?label=Hassfest&branch=main)](https://github.com/dzerik/ha-sberhome/actions/workflows/hassfest.yml)
-[![HA min](https://img.shields.io/badge/Home%20Assistant-2025.3%2B-blue)](https://www.home-assistant.io)
+[![HA min](https://img.shields.io/badge/Home%20Assistant-2026.2.3%2B-blue)](https://www.home-assistant.io)
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dzerik&repository=ha-sberhome&category=integration)
 
@@ -145,6 +145,13 @@ flowchart LR
   дыма/газа, шторы, ворота, клапаны, все HVAC, увлажнители, очистители,
   чайники, пылесосы, ТВ, сценарные кнопки, домофоны, хабы, **колонки
   SberBoom/Portal/Box/Satellite**).
+- **Локальный аудиовыход HA (бета, SberBoom Home R2)** — один
+  `media_player` для файлов, музыки и обычного `tts.speak`. Нужны Сбер ID
+  и доступность колонки из сети HA. Включите **«Разрешить аудиовыход HA»**
+  в настройках устройства или на вкладке **«Звук»** панели, затем нажмите
+  **«Проверить звук»**. Само включение не запускает воспроизведение.
+  Для этой беты нужен **Home Assistant 2026.2.3 или новее**.
+  [Инструкция и ограничения](USAGE.md#локальный-аудиовыход-home-assistant-бета).
 - **Sber Cloud Scenarios → HA entities** — каждый твой Sber-сценарий
   (`/scenario/v2/scenario`) появляется как `button` (запустить),
   `switch` (вкл/выкл автосрабатывание) и **`event.sber_scenarios_<имя>`** —
@@ -983,8 +990,10 @@ Home Assistant должен иметь доступ по HTTPS к хостам:
     [issues проекта](https://github.com/dzerik/ha-sberhome/issues);
   - интеграция обращается к облаку с идентификатором клиента и User-Agent
     приложения «Салют!»; облако ограничивает частоту запросов (HTTP 429).
-- **Только облако.** Локального управления нет: без интернета или при сбое
-  облака Сбера устройства недоступны и не управляются.
+- **Управление умным домом — через облако.** Без интернета или при сбое
+  облака Сбера облачные устройства недоступны и не управляются. Аудиовыход R2
+  передаёт звук по локальной сети, но для получения доступа нужен Сбер ID
+  и связь с облаком.
 - **Один аккаунт Сбера на Home Assistant.** Вторую запись добавить нельзя.
   Все дома этого аккаунта поддерживаются.
 - **Вход по SMS — бета.** При входе по SMS недоступны настройки колонок.
@@ -994,9 +1003,13 @@ Home Assistant должен иметь доступ по HTTPS к хостам:
   (происходит и при изменении выбора устройств в панели).
 - **Прошивки не устанавливаются из Home Assistant** — обновление только
   показывает доступную версию, установкой управляет облако Сбера.
-- **TTS/TTC** работают через сценарий-заготовку в облаке: 2–3 запроса на
-  вызов, задержка до 2 секунд, не для частых уведомлений (подробнее —
-  «[Лимиты](#лимиты)»).
+- **TTS/TTC surrogate** работают через сценарий-заготовку в облаке: 2–3 запроса
+  на вызов, задержка до 2 секунд, не для частых уведомлений (подробнее —
+  «[Лимиты](#лимиты)»). Обычный `tts.speak` для R2 использует отдельный
+  [аудиоплеер HA](USAGE.md#локальный-аудиовыход-home-assistant-бета).
+- **Аудиовыход R2 — бета.** Пауза, перемотка, очередь, синхронные группы,
+  восстановление прерванной музыки и обратный канал микрофона не поддерживаются.
+  Громкость регулируется на колонке либо существующим средством управления ею.
 - **Добавление новых устройств** (Wi-Fi, Zigbee, Matter) выполняется в
   приложении «Салют!», из Home Assistant — нет.
 
