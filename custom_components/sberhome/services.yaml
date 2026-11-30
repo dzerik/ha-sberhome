@@ -41,6 +41,8 @@ send_custom_key:
     entity:
       integration: sberhome
       domain: media_player
+      supported_features:
+        - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
   fields:
     key:
       required: true
@@ -56,6 +58,8 @@ send_direction:
     entity:
       integration: sberhome
       domain: media_player
+      supported_features:
+        - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
   fields:
     direction:
       required: true
@@ -72,6 +76,8 @@ play_channel:
     entity:
       integration: sberhome
       domain: media_player
+      supported_features:
+        - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
   fields:
     channel:
       required: true

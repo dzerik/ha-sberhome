@@ -43,6 +43,9 @@ async def async_setup_entry(
             if spec.platform is Platform.SWITCH:
                 entities.append(SberStarosSettingSwitch(coordinator, spec))
     async_add_entities(entities)
+    from .audio_entities import async_setup_audio_entities
+
+    async_setup_audio_entities(entry, Platform.SWITCH, async_add_entities)
     known: set[tuple[str, str]] = set()
 
     @callback

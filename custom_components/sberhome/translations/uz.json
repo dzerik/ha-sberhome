@@ -295,6 +295,9 @@
       },
       "at_home": {
         "name": "Uyda ({name})"
+      },
+      "audio_output_enabled": {
+        "name": "HA audio chiqishini yoqish"
       }
     },
     "select": {
@@ -395,6 +398,9 @@
       },
       "scenario_cancel": {
         "name": "{name} bekor qilish"
+      },
+      "audio_test": {
+        "name": "Ovozni tekshirish"
       }
     },
     "event": {
@@ -488,6 +494,21 @@
       },
       "call_status": {
         "name": "Qoʻngʻiroq holati"
+      },
+      "audio_status": {
+        "name": "Audio chiqishi holati",
+        "state": {
+          "disabled": "Oʻchiq",
+          "idle": "Tayyor",
+          "buffering": "Ovoz tayyorlanmoqda",
+          "playing": "Ijro etilmoqda",
+          "error": "Xato"
+        }
+      }
+    },
+    "media_player": {
+      "audio_output": {
+        "name": "HA audio chiqishi"
       }
     }
   },
@@ -569,6 +590,30 @@
     },
     "scenario_trigger_required": {
       "message": "Ibora yoki ishga tushirish shartini qoʻshing. Ssenariyni toʻxtatib turish uchun avtomatik ishga tushirishni oʻchiring."
+    },
+    "audio_disabled": {
+      "message": "Audio chiqishi oʻchiq. Ijrodan oldin uni yoqing."
+    },
+    "audio_auth_required": {
+      "message": "Audio chiqishidan foydalanish uchun Сбер ID orqali kiring."
+    },
+    "audio_unavailable": {
+      "message": "Karnay mahalliy tarmoqda mavjud emas. Ulanishni tekshiring va qayta urinib koʻring."
+    },
+    "audio_unsupported_model": {
+      "message": "Ushbu karnay modelida audio chiqishi mavjud emas."
+    },
+    "audio_codec_unavailable": {
+      "message": "Ovozni qayta ishlash mavjud emas. SberHome integratsiyasi jurnalini tekshiring."
+    },
+    "audio_certificate_mismatch": {
+      "message": "Karnayning haqiqiyligini tekshirib boʻlmadi. Integratsiyani qayta yuklang va qayta urinib koʻring."
+    },
+    "audio_invalid_source": {
+      "message": "Bu ovoz manbasi qoʻllab-quvvatlanmaydi. Boshqa audiofayl yoki oqimni tanlang."
+    },
+    "audio_playback_failed": {
+      "message": "Karnayda ovozni ijro etib boʻlmadi. Ulanishni tekshiring va qayta urinib koʻring."
     }
   }
 }

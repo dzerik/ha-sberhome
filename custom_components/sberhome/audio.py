@@ -1,0 +1,551 @@
+"""HA ownership, identity and lifecycle for an opt-in local audio output."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from homeassistant.core import HomeAssistant, callback
+
+from .aiosber.exceptions import AuthError
+from .aiosber.sbercast import CastCertificateError
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+
+    from .coordinator import SberHomeCoordinator
+
+CONF_AUDIO_OUTPUT = "audio_output"
+CONF_AUDIO_SOURCE_ID = "audio_source_id"
+SUPPORTED_PRODUCTS = frozenset({"sberboom-r2"})
+
+
+class AudioError(Exception):
+    """An audio error with a safe, translatable code, never a remote URL/token."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class AudioSource(Protocol):
+    title: str | None
+    duration: float | None
+
+    def __aiter__(self) -> AsyncIterator[bytes]: ...
+    async def async_aclose(self) -> None: ...
+
+
+class AudioSession(Protocol):
+    async def async_probe(self) -> None: ...
+    async def async_play(
+        self, frames: AsyncIterator[bytes], *, on_progress: Callable[[int], None] | None = None
+    ) -> None: ...
+    async def async_close(self) -> None: ...
+
+
+class AudioBackend(Protocol):
+    async def async_devices(self) -> list[Any]: ...
+
+
+@dataclass(slots=True)
+class AudioDeviceState:
+    serial: str
+    product: str
+    name: str
+    enabled: bool = False
+    available: bool = False
+    state: str = "idle"
+    error: str | None = None
+    title: str | None = None
+    duration: float | None = None
+    position: float = 0.0
+    position_updated_at: datetime | None = None
+
+
+async def async_resolve_speaker(hass: HomeAssistant, device: Any) -> str:
+    """Resolve an exact StarOS identity with HA's shared zeroconf instance."""
+    from homeassistant.components import zeroconf
+
+    azc = await zeroconf.async_get_async_instance(hass)
+    service_type = "_staros._tcp.local."
+    info = await azc.async_get_service_info(
+        service_type, f"{device.canonical_id}.{service_type}", timeout=4000
+    )
+    if info is None:
+        raise AudioError("audio_unavailable")
+    props = info.properties
+    if props.get(b"id") != device.serial.encode() or props.get(b"type") != device.product.encode():
+        raise AudioError("audio_certificate_mismatch")
+    addresses = info.parsed_scoped_addresses()
+    host = next((address for address in addresses if ":" not in address), None)
+    if host is None or info.port != 20000:
+        raise AudioError("audio_unavailable")
+    return host
+
+
+class SpeakerAudioManager:
+    """One instance per config entry; one owned transmission per speaker."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        coordinator: SberHomeCoordinator,
+        *,
+        backend: AudioBackend | None = None,
+        source_id: str | None = None,
+        http: Any = None,
+        resolver: Any = None,
+        session_factory: Callable[..., AudioSession] | None = None,
+        codec_factory: Callable[[str], AudioSource] | None = None,
+        codec_probe: Callable[[], bool] | None = None,
+    ) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.coordinator = coordinator
+        self.backend = backend
+        self._source_id = (
+            source_id or entry.data.get(CONF_AUDIO_SOURCE_ID) or f"sberhome-audio_{uuid4()}"
+        )
+        self.http = http
+        self.resolver = resolver or (lambda device: async_resolve_speaker(hass, device))
+        self._session_factory = session_factory
+        self._codec_factory = codec_factory
+        self._codec_probe = codec_probe
+        self._states: dict[str, AudioDeviceState] = {}
+        self._devices: dict[str, Any] = {}
+        self._listeners: set[Callable[[], None]] = set()
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._clock: Any = None
+        self._closed = False
+        self._close_task: asyncio.Task[None] | None = None
+        self._refresh_task: asyncio.Task[None] | None = None
+        self._last_check = float("-inf")
+        self._sync_known()
+
+    @property
+    def states(self) -> dict[str, AudioDeviceState]:
+        self._sync_known()
+        return self._states
+
+    @property
+    def source_id(self) -> str:
+        return str(self._source_id)
+
+    def _options(self) -> dict[str, bool]:
+        raw = self.entry.options.get(CONF_AUDIO_OUTPUT, {})
+        return (
+            {key: value for key, value in raw.items() if isinstance(value, bool)}
+            if isinstance(raw, dict)
+            else {}
+        )
+
+    def _selected(self, serial: str) -> bool:
+        selected = self.coordinator.enabled_device_uids
+        return selected is None or serial in selected
+
+    def _remember(self, serial: str, product: str, name: str) -> None:
+        if product not in SUPPORTED_PRODUCTS or not self._selected(serial):
+            return
+        if serial not in self._states:
+            self._states[serial] = AudioDeviceState(
+                serial, product, name, enabled=self._options().get(serial, False)
+            )
+
+    def _sync_known(self) -> None:
+        for device in self.coordinator.staros_devices:
+            if device.serial_number and device.product:
+                self._remember(
+                    device.serial_number, device.product, device.name or device.serial_number
+                )
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.add(listener)
+        return lambda: self._listeners.discard(listener)
+
+    @callback
+    def _notify(self) -> None:
+        for listener in tuple(self._listeners):
+            listener()
+
+    def status(self, serial: str | None = None) -> dict[str, Any]:
+        self._sync_known()
+        return {
+            "devices": [
+                {
+                    "serial": s.serial,
+                    "enabled": s.enabled,
+                    "available": s.available,
+                    "state": s.state,
+                    "error": s.error,
+                    "error_message": None,
+                    "entity_id": self._entity_id(s.serial),
+                    "model_supported": True,
+                    "auth_available": self.backend is not None,
+                }
+                for s in self._states.values()
+                if serial is None or s.serial == serial
+            ]
+        }
+
+    def _entity_id(self, serial: str) -> str | None:
+        from homeassistant.helpers import entity_registry as er
+
+        return er.async_get(self.hass).async_get_entity_id(
+            "media_player", "sberhome", f"{serial}_audio_output"
+        )
+
+    def _state(self, serial: str) -> AudioDeviceState:
+        self._sync_known()
+        if self._closed or serial not in self._states or not self._selected(serial):
+            raise AudioError("audio_unavailable")
+        return self._states[serial]
+
+    async def async_refresh_devices(self) -> None:
+        self._sync_known()
+        if self.backend is not None and not self._closed:
+            try:
+                devices = await self.backend.async_devices()
+                for device in devices:
+                    self._devices[device.serial] = device
+                    self._remember(device.serial, device.product, device.serial)
+            except Exception as error:
+                # Backend discovery cannot take Stop away from an active owner.
+                code = (
+                    "audio_auth_required" if isinstance(error, AuthError) else "audio_unavailable"
+                )
+                for serial, state in self._states.items():
+                    if state.enabled and serial not in self._tasks:
+                        state.error, state.available = code, False
+        self._notify()
+
+    async def async_initialize(self) -> None:
+        await self.async_refresh_devices()
+        for serial, state in tuple(self._states.items()):
+            if state.enabled and serial not in self._tasks:
+                try:
+                    await self._prepare(serial)
+                except AudioError as error:
+                    if state.enabled and not self._closed and serial not in self._tasks:
+                        state.error, state.available = error.code, False
+                else:
+                    if state.enabled and not self._closed and serial not in self._tasks:
+                        state.available, state.error = True, None
+        self._notify()
+
+    @callback
+    def async_handle_coordinator_update(self) -> None:
+        self._sync_known()
+        self._notify()
+        if (
+            not self._closed
+            and (self._refresh_task is None or self._refresh_task.done())
+            and monotonic() - self._last_check >= 30
+            and (not self._devices or any(s.enabled for s in self._states.values()))
+        ):
+            self._last_check = monotonic()
+            self._refresh_task = self.hass.async_create_background_task(
+                self.async_initialize(), "sberhome audio discovery"
+            )
+
+    def _new_session(self, host: str, device: Any) -> AudioSession:
+        if self._session_factory:
+            return self._session_factory(host, device, self.source_id)
+        from .aiosber.sbercast import SberCastSession, StarPtpClock
+
+        if self._clock is None:
+            self._clock = StarPtpClock()
+        return SberCastSession(host, device, self.source_id, clock=self._clock)
+
+    def _new_source(self, source: str) -> AudioSource:
+        if self._codec_factory:
+            return self._codec_factory(source)
+        from .aiosber.audio import AudioStream
+
+        return AudioStream(source, http=self.http)
+
+    async def _check_codec(self) -> None:
+        if self._codec_probe:
+            available = await self.hass.async_add_executor_job(self._codec_probe)
+        else:
+            from .aiosber.audio import async_codec_available
+
+            available = await async_codec_available()
+        if not available:
+            raise AudioError("audio_codec_unavailable")
+
+    async def _device(self, serial: str) -> Any:
+        if self.backend is None:
+            raise AudioError("audio_auth_required")
+        devices = await self.backend.async_devices()
+        device = next((d for d in devices if d.serial == serial), None)
+        if device is None:
+            raise AudioError("audio_unavailable")
+        if device.product not in SUPPORTED_PRODUCTS:
+            raise AudioError("audio_unsupported_model")
+        self._devices[serial] = device
+        return device
+
+    async def _prepare(self, serial: str) -> tuple[Any, str]:
+        self._state(serial)
+        try:
+            device = await self._device(serial)
+            await self._check_codec()
+            host = await self.resolver(device)
+            session = self._new_session(host, device)
+            try:
+                await session.async_probe()
+            finally:
+                await session.async_close()
+        except AudioError:
+            raise
+        except CastCertificateError:
+            invalidate = getattr(self.backend, "invalidate", None)
+            if callable(invalidate):
+                invalidate()
+            raise AudioError("audio_certificate_mismatch") from None
+        except AuthError:
+            invalidate = getattr(self.backend, "invalidate", None)
+            if callable(invalidate):
+                invalidate()
+            raise AudioError("audio_auth_required") from None
+        except Exception:
+            raise AudioError("audio_unavailable") from None
+        self._state(serial)
+        return device, host
+
+    async def async_configure(self, serial: str, enabled: bool) -> None:
+        state = self._state(serial)
+        lock = self._locks.setdefault(serial, asyncio.Lock())
+        async with lock:
+            self._state(serial)
+            if enabled:
+                if CONF_AUDIO_SOURCE_ID not in self.entry.data:
+                    self.hass.config_entries.async_update_entry(
+                        self.entry, data={**self.entry.data, CONF_AUDIO_SOURCE_ID: self.source_id}
+                    )
+                try:
+                    await self._prepare(serial)
+                    state.available, state.error = True, None
+                except AudioError as error:
+                    state.error = error.code
+                    self._notify()
+                    raise
+            else:
+                state.enabled = False
+                await self._stop_locked(serial)
+                state.available = False
+            self._state(serial)
+            state.enabled = enabled
+            options = {**self._options(), serial: enabled}
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, CONF_AUDIO_OUTPUT: options}
+            )
+            self._notify()
+
+    async def async_apply_options(self) -> None:
+        for serial, state in self._states.items():
+            enabled = self._options().get(serial, False)
+            if state.enabled and not enabled:
+                state.enabled = False
+                await self.async_stop(serial)
+                state.available = False
+            state.enabled = enabled
+        self.async_handle_coordinator_update()
+
+    @staticmethod
+    def validate_source(source: str) -> None:
+        try:
+            parsed = urlsplit(source)
+            valid = (
+                parsed.scheme in {"http", "https"}
+                and bool(parsed.hostname)
+                and not parsed.username
+                and not parsed.password
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise AudioError("audio_invalid_source")
+
+    async def async_play(
+        self,
+        serial: str,
+        source: str,
+        *,
+        test: bool = False,
+        resolve: Callable[[], Awaitable[str]] | None = None,
+    ) -> None:
+        if not test and resolve is None:
+            self.validate_source(source)
+        state = self._state(serial)
+        lock = self._locks.setdefault(serial, asyncio.Lock())
+        async with lock:
+            self._state(serial)
+            if not state.enabled:
+                raise AudioError("audio_disabled")
+            await self._stop_locked(serial)
+            self._state(serial)
+            state.state, state.error, state.position = "buffering", None, 0.0
+            started: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+            started.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+            task = self.hass.async_create_background_task(
+                self._run(serial, source, started, test=test, resolve=resolve),
+                f"sberhome audio {serial}",
+            )
+
+            def completed(done: asyncio.Task[None]) -> None:
+                if self._tasks.get(serial) is done:
+                    self._tasks.pop(serial)
+                if not started.done():
+                    started.set_exception(AudioError("audio_playback_failed"))
+
+            task.add_done_callback(completed)
+            self._tasks[serial] = task
+            self._notify()
+        try:
+            await asyncio.wait_for(asyncio.shield(started), timeout=30)
+        except (TimeoutError, asyncio.CancelledError) as error:
+            async with lock:
+                if self._tasks.get(serial) is task:
+                    await self._stop_locked(serial)
+                    self._notify()
+            if isinstance(error, asyncio.CancelledError):
+                raise
+            raise AudioError("audio_playback_failed") from None
+
+    async def _run(
+        self,
+        serial: str,
+        source: str,
+        started: asyncio.Future[None],
+        *,
+        test: bool,
+        resolve: Callable[[], Awaitable[str]] | None = None,
+    ) -> None:
+        state = self._states[serial]
+        stream: AudioSource | None = None
+        session: AudioSession | None = None
+        try:
+            if resolve is not None:
+                source = await resolve()
+                self.validate_source(source)
+            device, host = await self._prepare(serial)
+            state.available, state.error = True, None
+            if test:
+                from .aiosber.audio import AudioStream
+
+                stream = AudioStream.test_tone()
+            else:
+                stream = self._new_source(source)
+            iterator = stream.__aiter__()
+            # Decode/download a first bounded packet before scheduling the
+            # receiver's monotonic start. Slow HTTP/TTS must not consume its
+            # entire startup window while the speaker is already running.
+            first = await anext(iterator)
+
+            async def ready_frames() -> AsyncIterator[bytes]:
+                try:
+                    yield first
+                    async for packet in iterator:
+                        yield packet
+                finally:
+                    close = getattr(iterator, "aclose", None)
+                    if callable(close):
+                        await close()
+
+            session = self._new_session(host, device)
+
+            def progress(frames: int) -> None:
+                state.state, state.position = "playing", frames * 0.02
+                state.position_updated_at = datetime.now(UTC)
+                state.title, state.duration = stream.title, stream.duration
+                if not started.done():
+                    started.set_result(None)
+                if frames == 1 or frames % 50 == 0:
+                    self._notify()
+
+            await session.async_play(ready_frames(), on_progress=progress)
+            if not started.done():
+                raise AudioError("audio_playback_failed")
+        except asyncio.CancelledError:
+            if not started.done():
+                started.set_exception(AudioError("audio_playback_failed"))
+            raise
+        except Exception as error:
+            code = error.code if isinstance(error, AudioError) else "audio_playback_failed"
+            state.error = code
+            if not started.done():
+                started.set_exception(AudioError(code))
+        finally:
+            if session:
+                with contextlib.suppress(Exception):
+                    await session.async_close()
+            if stream:
+                with contextlib.suppress(Exception):
+                    await stream.async_aclose()
+            state.state = "idle"
+            if state.error in {
+                "audio_unavailable",
+                "audio_auth_required",
+                "audio_certificate_mismatch",
+                "audio_codec_unavailable",
+            }:
+                state.available = False
+            self._notify()
+
+    async def async_test(self, serial: str) -> None:
+        await self.async_play(serial, "", test=True)
+
+    async def _stop_locked(self, serial: str) -> None:
+        task = self._tasks.pop(serial, None)
+        if task:
+            task.cancel()
+            cleanup = asyncio.gather(task, return_exceptions=True)
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await cleanup
+                raise
+        self._states[serial].state = "idle"
+
+    async def async_stop(self, serial: str) -> None:
+        # Stopping an already owned transmission remains safe after deselection;
+        # selection gates only authorize new playback, never prevent cleanup.
+        if self._closed or serial not in self._states:
+            raise AudioError("audio_unavailable")
+        async with self._locks.setdefault(serial, asyncio.Lock()):
+            await self._stop_locked(serial)
+        self._notify()
+
+    async def async_close(self) -> None:
+        if self._close_task is None:
+            self._closed = True
+            self._close_task = asyncio.create_task(self._async_close_resources())
+        await asyncio.shield(self._close_task)
+
+    async def _async_close_resources(self) -> None:
+        refresh, self._refresh_task = self._refresh_task, None
+        if refresh:
+            refresh.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await refresh
+        for serial in tuple(self._locks):
+            async with self._locks[serial]:
+                await self._stop_locked(serial)
+        if self._clock is not None:
+            await self._clock.async_close()
+        close = getattr(self.backend, "async_close", None)
+        if callable(close):
+            await close()
+        self._listeners.clear()

@@ -2,3 +2,4 @@ pytest>=8.0
 pytest-asyncio>=0.23
 pytest-homeassistant-custom-component>=0.13.316
 ruff>=0.17.6
+av>=16.0.1,<20.0.0

@@ -70,8 +70,8 @@ def _custom_integrations(enable_custom_integrations: None, monkeypatch: pytest.M
 
 
 async def _setup(hass: HomeAssistant) -> None:
-    """Настроить интеграцию без записей; HTTP-сервер HA сервисам не нужен."""
-    hass.config.components.add("http")
+    """Load services without entries, including the media/LAN HTTP dependencies."""
+    assert await async_setup_component(hass, "http", {})
     assert await async_setup_component(hass, DOMAIN, {})
     await hass.async_block_till_done()
 

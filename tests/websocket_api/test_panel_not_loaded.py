@@ -22,6 +22,8 @@ from .conftest import Panel
 _SPEC = {"name": "Сценарий", "phrases": ["привет"], "actions": []}
 
 FIELDS: dict[str, dict[str, Any]] = {
+    "audio/configure": {"serial": "speaker", "enabled": True},
+    "audio/test": {"serial": "speaker"},
     "device_write_schema": {"device_id": "d"},
     "device_detail": {"device_id": "d"},
     "refetch_device": {"device_id": "d"},

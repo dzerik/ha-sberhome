@@ -4,11 +4,11 @@
 - [x] Baseline:3109passed, coverage99.23%.
 
 ## 2. Реализация
-- [ ] Standalone backend/SberCast/clock/session и тесты.
-- [ ] Потоковый codec и проверка CBR/cancellation/ограниченной памяти.
-- [ ] HA runtime/entities, Media Source/TTS, настройки и panel5локалей.
+- [x] Standalone backend/SberCast/clock/session и тесты.
+- [x] Потоковый codec и проверка CBR/cancellation/ограниченной памяти.
+- [x] HA runtime/entities, Media Source/TTS, настройки и panel5локалей.
 
 ## 3. Проверка и установка
-- [ ] Полный pytest>=99%, Ruff/mypy, strict OpenSpec и независимое review.
+- [x] Полный pytest>=99%, Ruff/mypy, strict OpenSpec и независимое review.
 - [ ] Аппаратные тесты файлов/TTS/Stop/replace/длительной передачи.
 - [ ] Backup, установка на root@192.168.1.40, restart и post-start validation.

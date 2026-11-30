@@ -295,6 +295,9 @@
       },
       "at_home": {
         "name": "At home ({name})"
+      },
+      "audio_output_enabled": {
+        "name": "Enable HA audio output"
       }
     },
     "select": {
@@ -395,6 +398,9 @@
       },
       "scenario_cancel": {
         "name": "Cancel {name}"
+      },
+      "audio_test": {
+        "name": "Test sound"
       }
     },
     "event": {
@@ -488,6 +494,21 @@
       },
       "call_status": {
         "name": "Call status"
+      },
+      "audio_status": {
+        "name": "Audio output status",
+        "state": {
+          "disabled": "Off",
+          "idle": "Ready",
+          "buffering": "Preparing audio",
+          "playing": "Playing",
+          "error": "Error"
+        }
+      }
+    },
+    "media_player": {
+      "audio_output": {
+        "name": "HA audio output"
       }
     }
   },
@@ -569,6 +590,30 @@
     },
     "scenario_trigger_required": {
       "message": "Add a phrase or trigger. To pause the scenario, turn off automatic triggering."
+    },
+    "audio_disabled": {
+      "message": "Audio output is off. Enable it before playing audio."
+    },
+    "audio_auth_required": {
+      "message": "Sign in with Sber ID to use audio output."
+    },
+    "audio_unavailable": {
+      "message": "The speaker is unavailable on the local network. Check its connection and try again."
+    },
+    "audio_unsupported_model": {
+      "message": "Audio output is not available for this speaker model."
+    },
+    "audio_codec_unavailable": {
+      "message": "Audio processing is unavailable. Check the SberHome integration log."
+    },
+    "audio_certificate_mismatch": {
+      "message": "The speaker identity could not be verified. Reload the integration and try again."
+    },
+    "audio_invalid_source": {
+      "message": "This audio source is not supported. Choose another audio file or stream."
+    },
+    "audio_playback_failed": {
+      "message": "Could not play audio on the speaker. Check its connection and try again."
     }
   }
 }

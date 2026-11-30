@@ -50,6 +50,7 @@ from .aiosber.exceptions import RateLimitError
 from .aiosber.exceptions import SberError as CoreSberError
 from .aiosber.transport import HttpTransport
 from .api import SberAPI, async_init_ssl
+from .audio import SpeakerAudioManager
 from .command_tracker import CommandTracker
 from .const import (
     CONF_COMMAND_TIMEOUT,
@@ -330,6 +331,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             config_entry=entry,
             update_interval=timedelta(seconds=scan_interval),
         )
+        self.audio: SpeakerAudioManager | None = None
         self.sber_api = sber_api
         # AuthManager + HttpTransport теперь напрямую на координаторе.
         # HomeAPI оболочка удалена в PR #6 (v5.0.0) — coordinator владеет
@@ -2155,6 +2157,8 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ws_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await ws_task
+        if self.audio is not None:
+            await self.audio.async_close()
         await self.intent_dispatcher.async_shutdown()
         # SberAPI.aclose no-op при DI (owns_http=False). Shared http
         # закрываем здесь — один раз, с contextlib на случай двойного вызова.

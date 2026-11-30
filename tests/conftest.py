@@ -671,6 +671,11 @@ MOCK_DEVICE_TREE = {
 }
 
 
+@pytest.fixture(autouse=True)
+def mock_local_audio_discovery(mock_async_zeroconf: MagicMock) -> None:
+    """The new optional LAN channel never opens real multicast sockets in tests."""
+
+
 @pytest.fixture
 def sberhome_integration(enable_custom_integrations: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Дать загрузчику HA найти ``custom_components/sberhome``.

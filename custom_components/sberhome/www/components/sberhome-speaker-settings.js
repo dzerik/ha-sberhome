@@ -12,8 +12,9 @@
 
 import { LitElement, css, html } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { Localized } from "../i18n/index.js";
 
-export class SberhomeSpeakerSettings extends LitElement {
+export class SberhomeSpeakerSettings extends Localized(LitElement) {
   static get properties() {
     return {
       hass: { attribute: false },
@@ -21,6 +22,11 @@ export class SberhomeSpeakerSettings extends LitElement {
       _data: { state: true },
       _loading: { state: true },
       _error: { state: true },
+      _audioData: { state: true },
+      _audioLoading: { state: true },
+      _audioBusy: { state: true },
+      _audioError: { state: true },
+      _audioNotice: { state: true },
     };
   }
 
@@ -30,11 +36,192 @@ export class SberhomeSpeakerSettings extends LitElement {
     this._data = null;
     this._loading = true;
     this._error = "";
+    this._audioData = [];
+    this._audioLoading = false;
+    this._audioBusy = false;
+    this._audioError = "";
+    this._audioNotice = "";
+    this._audioEpoch = 0;
+    this._audioConnected = false;
+    this._audioRefreshPending = false;
   }
 
   connectedCallback() {
     super.connectedCallback();
+    this._audioConnected = true;
     this._load();
+    this._loadAudio();
+  }
+
+  disconnectedCallback() {
+    this._audioConnected = false;
+    this._audioRefreshPending = false;
+    this._audioEpoch++;
+    super.disconnectedCallback();
+  }
+
+  updated(changed) {
+    if (changed.has("serial") || (changed.has("hass") && !changed.get("hass"))) {
+      this._audioData = [];
+      this._audioError = "";
+      this._audioNotice = "";
+      this._audioBusy = false;
+      this._audioRefreshPending = false;
+      this._loadAudio();
+      return;
+    }
+    if (changed.has("hass") && this._audioConnected &&
+        this._audioStateSignature(changed.get("hass")) !== this._audioStateSignature(this.hass)) {
+      if (this._audioBusy || this._audioLoading) this._audioRefreshPending = true;
+      else this._loadAudio();
+    }
+  }
+
+  _audioStateSignature(hass) {
+    const entities = hass?.entities || {};
+    const ids = new Set(this._audioData.map(device => device.entity_id).filter(Boolean));
+    const deviceIds = new Set([...ids].map(id => entities[id]?.device_id).filter(Boolean));
+    if (this.serial) {
+      for (const [id, device] of Object.entries(hass?.devices || {})) {
+        if (device.serial_number === this.serial ||
+            device.identifiers?.some(([domain, serial]) => domain === "sberhome" && serial === this.serial)) {
+          deviceIds.add(id);
+        }
+      }
+    }
+    // Registry keys survive user renames, and find the config switch before a player exists.
+    for (const [id, entity] of Object.entries(entities)) {
+      if (entity.platform === "sberhome" &&
+          ["audio_output", "audio_output_enabled", "audio_status"].includes(entity.translation_key) &&
+          (!this.serial || deviceIds.has(entity.device_id))) ids.add(id);
+    }
+    return JSON.stringify([...ids].sort().map(id => {
+      const state = hass?.states?.[id];
+      // Ignore media position, metadata and HA timestamps: only readiness/errors matter here.
+      return [id, state?.state ?? null, state?.attributes?.error_code ?? null];
+    }));
+  }
+
+  _audioCurrent(epoch, serial) {
+    return this._audioConnected && this._audioEpoch === epoch && this.serial === serial;
+  }
+
+  _audioErrorText(error) {
+    const code = String(error?.translation_key || error?.code || error || "").replace(/^audio_/, "");
+    const known = ["disabled", "auth_required", "unavailable", "unsupported_model",
+      "codec_unavailable", "certificate_mismatch", "invalid_source", "playback_failed"];
+    return this.t(known.includes(code) ? `audio.${code}` : "audio.request_failed");
+  }
+
+  async _loadAudio(clearError = true) {
+    if (this._audioBusy) return;
+    const epoch = ++this._audioEpoch;
+    const serial = this.serial;
+    if (!this._audioConnected || !this.hass) return;
+    this._audioRefreshPending = false;
+    this._audioLoading = true;
+    try {
+      const result = await this.hass.callWS({
+        type: "sberhome/audio/status", ...(serial ? { serial } : {}),
+      });
+      if (!this._audioCurrent(epoch, serial) || this._audioRefreshPending) return;
+      this._audioData = (result.devices || []).filter(d => !serial || d.serial === serial);
+      if (clearError) this._audioError = "";
+    } catch (error) {
+      if (this._audioCurrent(epoch, serial) && !this._audioRefreshPending) this._audioError = this._audioErrorText(error);
+    } finally {
+      if (this._audioCurrent(epoch, serial)) {
+        this._audioLoading = false;
+        if (this._audioRefreshPending) await this._loadAudio(clearError);
+      }
+    }
+  }
+
+  async _configureAudio(device, event) {
+    // Keep the switch on its confirmed value until the server accepts the change.
+    if (event?.target) event.target.checked = !!device.enabled;
+    if (this._audioBusy || this._audioLoading || !device.model_supported) return;
+    const epoch = this._audioEpoch;
+    const serial = this.serial;
+    this._audioBusy = true;
+    this._audioError = "";
+    this._audioNotice = "";
+    try {
+      const result = await this.hass.callWS({
+        type: "sberhome/audio/configure", serial: device.serial, enabled: !device.enabled,
+      });
+      if (!this._audioCurrent(epoch, serial) || this._audioRefreshPending) return;
+      this._audioData = (result.devices || []).filter(d => !serial || d.serial === serial);
+    } catch (error) {
+      if (this._audioCurrent(epoch, serial)) this._audioError = this._audioErrorText(error);
+    } finally {
+      if (this._audioCurrent(epoch, serial)) {
+        this._audioBusy = false;
+        if (this._audioRefreshPending) await this._loadAudio(!this._audioError);
+      }
+    }
+  }
+
+  async _testAudio(device) {
+    if (this._audioBusy || this._audioLoading || !device.enabled || !device.available) return;
+    const epoch = this._audioEpoch;
+    const serial = this.serial;
+    this._audioBusy = true;
+    this._audioError = "";
+    this._audioNotice = "";
+    try {
+      await this.hass.callWS({ type: "sberhome/audio/test", serial: device.serial });
+      if (this._audioCurrent(epoch, serial)) this._audioNotice = this.t("audio.test_sent");
+    } catch (error) {
+      if (this._audioCurrent(epoch, serial)) this._audioError = this._audioErrorText(error);
+    } finally {
+      if (this._audioCurrent(epoch, serial)) {
+        this._audioBusy = false;
+        await this._loadAudio(!this._audioError);
+      }
+    }
+  }
+
+  _openAudioPlayer(device) {
+    if (!device.entity_id) return;
+    this.dispatchEvent(new CustomEvent("hass-more-info", {
+      detail: { entityId: device.entity_id }, bubbles: true, composed: true,
+    }));
+  }
+
+  _renderAudioOutputs() {
+    const devices = this._audioData.filter(d => d.model_supported);
+    if (!devices.length && !this._audioError && !(this.serial && this._audioLoading)) return "";
+    const busy = this._audioBusy || this._audioLoading;
+    return html`<div class="audio-output" aria-busy=${busy ? "true" : "false"}>
+      ${devices.map(device => html`<section class="audio-device">
+        <div class="audio-heading">
+          <div>
+            <div class="audio-title">${this.t("audio.title")} <span class="audio-beta">${this.t("audio.beta")}</span></div>
+            <div class="audio-description">${this.t("audio.description")}</div>
+          </div>
+          <ha-switch .checked=${!!device.enabled} ?disabled=${busy}
+            aria-label=${this.t("audio.enable")}
+            @change=${event => this._configureAudio(device, event)}></ha-switch>
+        </div>
+        <div class="audio-status ${device.error ? "audio-failure" : ""}" role="status">
+          ${device.error ? this._audioErrorText(device.error) :
+            !device.auth_available ? this.t("audio.auth_required") :
+            !device.enabled ? this.t("audio.disabled") :
+            !device.available ? this.t("audio.unavailable") :
+            this.t(["preparing", "buffering", "playing"].includes(device.state) ? `audio.${device.state}` : "audio.ready")}
+        </div>
+        <div class="audio-actions">
+          <button class="audio-action" ?disabled=${busy || !device.enabled || !device.available}
+            @click=${() => this._testAudio(device)}>${this.t("audio.test")}</button>
+          <button class="audio-action" ?disabled=${busy || !device.entity_id}
+            @click=${() => this._openAudioPlayer(device)}>${this.t("audio.open_player")}</button>
+        </div>
+      </section>`)}
+      ${this._audioLoading && !devices.length ? html`<p role="status">${this.t("audio.loading")}</p>` : ""}
+      ${this._audioError ? html`<p class="audio-failure" role="alert">${this._audioError}</p>` : ""}
+      ${this._audioNotice ? html`<p role="status">${this._audioNotice}</p>` : ""}
+    </div>`;
   }
 
   async _load() {
@@ -50,6 +237,7 @@ export class SberhomeSpeakerSettings extends LitElement {
   }
 
   async _refresh() {
+    this._loadAudio();
     this._loading = true;
     try {
       await this.hass.callWS({ type: "sberhome/force_refresh" });
@@ -110,6 +298,7 @@ export class SberhomeSpeakerSettings extends LitElement {
 
   render() {
     const toolbar = html`
+      ${this._renderAudioOutputs()}
       <div class="toolbar">
         <button class="refresh" @click=${this._refresh} ?disabled=${this._loading}>
           ↻ Обновить
@@ -300,6 +489,19 @@ export class SberhomeSpeakerSettings extends LitElement {
     return [
       css`
         :host { display: block; }
+        .audio-output { margin-bottom: 20px; color: var(--primary-text-color); }
+        .audio-device { padding: 16px; border: 1px solid var(--divider-color, #ddd); border-radius: 12px; margin-bottom: 10px; }
+        .audio-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+        .audio-title { font-size: 16px; font-weight: 500; }
+        .audio-beta { font-size: 11px; font-weight: 500; color: var(--secondary-text-color); border: 1px solid var(--divider-color, #ddd); border-radius: 4px; padding: 1px 5px; vertical-align: middle; margin-inline-start: 4px; }
+        .audio-description, .audio-status, .audio-output p { font-size: 13px; line-height: 1.5; color: var(--secondary-text-color); }
+        .audio-description { margin-top: 4px; max-width: 60ch; }
+        .audio-status { margin-top: 12px; }
+        .audio-output .audio-failure { color: var(--error-color, #db4437); }
+        .audio-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+        .audio-action { padding: 8px 12px; min-height: 40px; border: 0; border-radius: 8px; background: var(--secondary-background-color, #f0f0f0); color: var(--primary-color, #03a9f4); font: inherit; font-size: 14px; cursor: pointer; }
+        .audio-action:disabled { color: var(--disabled-text-color, #888); cursor: default; opacity: 0.65; }
+        .audio-action:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
         .wrap { display: flex; flex-direction: column; gap: 12px; }
         .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
         .refresh {
