@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 
 CONF_AUDIO_OUTPUT = "audio_output"
 CONF_AUDIO_SOURCE_ID = "audio_source_id"
-SUPPORTED_PRODUCTS = frozenset({"sberboom-r2"})
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -156,7 +155,7 @@ class SpeakerAudioManager:
         return selected is None or serial in selected
 
     def _remember(self, serial: str, product: str, name: str) -> None:
-        if product not in SUPPORTED_PRODUCTS or not self._selected(serial):
+        if not self._selected(serial):
             return
         if serial not in self._states:
             self._states[serial] = AudioDeviceState(
@@ -295,8 +294,6 @@ class SpeakerAudioManager:
         device = next((d for d in devices if d.serial == serial), None)
         if device is None:
             raise AudioError("audio_unavailable")
-        if device.product not in SUPPORTED_PRODUCTS:
-            raise AudioError("audio_unsupported_model")
         self._devices[serial] = device
         return device
 

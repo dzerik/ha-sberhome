@@ -164,6 +164,35 @@ async def test_new_source_identity_is_persisted_before_first_enable(runtime_fact
 
 
 @pytest.mark.parametrize(
+    "product", ["sberboom", "sberboom-mini", "sberboom-micro", "future-speaker"]
+)
+@pytest.mark.parametrize("discovered_by", ["settings", "backend"])
+async def test_any_speaker_model_can_enable_play_and_stop(runtime_factory, product, discovered_by):
+    device = SimpleNamespace(serial="SN1", product=product, canonical_id=f"{product}_SN1")
+    known = (
+        [SimpleNamespace(serial_number="SN1", product=product, name="Speaker")]
+        if discovered_by == "settings"
+        else []
+    )
+    env = runtime_factory(known=known, devices=[device])
+    await env.owner.async_refresh_devices()
+    assert set(env.owner.states) == {"SN1"}
+    assert not env.owner.states["SN1"].enabled
+    await env.owner.async_configure("SN1", True)
+    assert env.entry.options["audio_output"] == {"SN1": True}
+    assert not env.sources  # Enabling still probes silently on untested models.
+    env.hold = True
+    await env.owner.async_play("SN1", "https://example.test/music.mp3")
+    assert env.owner.states["SN1"].state == "playing"
+    assert env.sessions[-1].device is device
+    await env.owner.async_stop("SN1")
+    assert env.owner.states["SN1"].state == "idle"
+    assert env.owner.states["SN1"].error is None
+    assert all(session.closed.is_set() for session in env.sessions)
+    assert env.sources[0].closed.is_set()
+
+
+@pytest.mark.parametrize(
     "options", [{"audio_output": "invalid"}, {"audio_output": {"SN1": "true", "SN2": 1}}]
 )
 async def test_malformed_options_do_not_enable_or_start_audio(runtime_factory, options):
@@ -175,7 +204,7 @@ async def test_malformed_options_do_not_enable_or_start_audio(runtime_factory, o
     assert not env.sources and not env.sessions
 
 
-async def test_filter_property_excludes_unselected_and_unsupported_devices(runtime_factory):
+async def test_filter_property_excludes_unselected_and_incomplete_devices(runtime_factory):
     known = [
         SimpleNamespace(serial_number=serial, product=product, name=None)
         for serial, product in [
@@ -196,31 +225,33 @@ async def test_filter_property_excludes_unselected_and_unsupported_devices(runti
     await env.owner.async_close()
 
 
+@pytest.mark.parametrize("product", ["sberboom-r2", "future-speaker"])
 @pytest.mark.parametrize(
     "stage,code",
     [
         ("codec", "audio_codec_unavailable"),
         ("missing", "audio_unavailable"),
-        ("model", "audio_unsupported_model"),
         ("backend", "audio_unavailable"),
         ("resolver", "audio_unavailable"),
         ("certificate", "audio_certificate_mismatch"),
     ],
 )
 async def test_enable_failure_is_safe_and_does_not_persist_opt_in(
-    runtime_factory, stage, code, caplog
+    runtime_factory, stage, code, caplog, product
 ):
     from custom_components.sberhome.aiosber.sbercast import CastCertificateError
 
-    env = runtime_factory()
+    device = SimpleNamespace(serial="SN1", product=product, canonical_id=f"{product}_SN1")
+    env = runtime_factory(
+        known=[SimpleNamespace(serial_number="SN1", product=product, name="Speaker")],
+        devices=[device],
+    )
     if stage == "codec":
         env.owner = SpeakerAudioManager(
             env.owner.hass, env.entry, env.coord, backend=env.backend, codec_probe=lambda: False
         )
     elif stage == "missing":
         env.backend.async_devices.return_value = []
-    elif stage == "model":
-        env.backend.async_devices.return_value[0].product = "sberbox"
     elif stage == "backend":
         env.backend.async_devices.side_effect = RuntimeError(SECRET)
     elif stage == "resolver":
