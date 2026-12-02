@@ -1,0 +1,223 @@
+[
+  {
+    "id": "82eb239a8a0a93ab",
+    "type": "tab",
+    "label": "SberHome · 2. Файл и Stop",
+    "disabled": true,
+    "info": "Загрузите doorbell.mp3 в Мои медиа HA, настройте сервер и колонку в двух Action. При необходимости замените media_content_id прямым HTTP(S) URL."
+  },
+  {
+    "id": "ac4789dfe0b4a66d",
+    "type": "server",
+    "name": "HA — настройте подключение",
+    "version": 6,
+    "addon": false,
+    "rejectUnauthorizedCerts": true,
+    "ha_boolean": [
+      "y",
+      "yes",
+      "true",
+      "on",
+      "home",
+      "open"
+    ],
+    "connectionDelay": true,
+    "cacheJson": true,
+    "heartbeat": false,
+    "heartbeatInterval": 30,
+    "areaSelector": "friendlyName",
+    "deviceSelector": "friendlyName",
+    "entitySelector": "friendlyName",
+    "statusSeparator": ": ",
+    "statusYear": "hidden",
+    "statusMonth": "short",
+    "statusDay": "numeric",
+    "statusHourCycle": "default",
+    "statusTimeFormat": "h:m",
+    "enableGlobalContextStore": false
+  },
+  {
+    "id": "9f24206872438b41",
+    "type": "comment",
+    "z": "82eb239a8a0a93ab",
+    "name": "Свой файл в /media/doorbell.mp3 или прямой URL",
+    "info": "Установите нужный media_player в обоих узлах Action. Передачу можно остановить кнопкой Stop.",
+    "x": 370,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "f89aecfd817dc4bf",
+    "type": "inject",
+    "z": "82eb239a8a0a93ab",
+    "name": "Воспроизвести файл",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 170,
+    "y": 150,
+    "wires": [
+      [
+        "bdd7343e3676eefb"
+      ]
+    ]
+  },
+  {
+    "id": "bdd7343e3676eefb",
+    "type": "api-call-service",
+    "z": "82eb239a8a0a93ab",
+    "name": "Play: файл / URL",
+    "server": "ac4789dfe0b4a66d",
+    "version": 7,
+    "debugenabled": false,
+    "action": "media_player.play_media",
+    "floorId": [],
+    "areaId": [],
+    "deviceId": [],
+    "entityId": [
+      "media_player.sberboom_ha_audio_output"
+    ],
+    "labelId": [],
+    "data": "{\"media_content_id\":\"media-source://media_source/local/doorbell.mp3\",\"media_content_type\":\"music\"}",
+    "dataType": "json",
+    "mergeContext": "",
+    "mustacheAltTags": false,
+    "outputProperties": [],
+    "queue": "none",
+    "blockInputOverrides": true,
+    "x": 480,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "8fabd19379d07c0a",
+    "type": "inject",
+    "z": "82eb239a8a0a93ab",
+    "name": "Остановить передачу HA",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 170,
+    "y": 220,
+    "wires": [
+      [
+        "83fcbdddd1696bb2"
+      ]
+    ]
+  },
+  {
+    "id": "83fcbdddd1696bb2",
+    "type": "api-call-service",
+    "z": "82eb239a8a0a93ab",
+    "name": "Stop: та же колонка",
+    "server": "ac4789dfe0b4a66d",
+    "version": 7,
+    "debugenabled": false,
+    "action": "media_player.media_stop",
+    "floorId": [],
+    "areaId": [],
+    "deviceId": [],
+    "entityId": [
+      "media_player.sberboom_ha_audio_output"
+    ],
+    "labelId": [],
+    "data": "{}",
+    "dataType": "json",
+    "mergeContext": "",
+    "mustacheAltTags": false,
+    "outputProperties": [],
+    "queue": "none",
+    "blockInputOverrides": true,
+    "x": 480,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "374ccb80b0ea11e2",
+    "type": "catch",
+    "z": "82eb239a8a0a93ab",
+    "name": "Ошибка действия",
+    "scope": [
+      "bdd7343e3676eefb",
+      "83fcbdddd1696bb2"
+    ],
+    "uncaught": false,
+    "x": 250,
+    "y": 340,
+    "wires": [
+      [
+        "f81455ea9563032e"
+      ]
+    ]
+  },
+  {
+    "id": "f81455ea9563032e",
+    "type": "change",
+    "z": "82eb239a8a0a93ab",
+    "name": "Краткая диагностика",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"status\":\"action_failed\",\"hint\":\"Проверьте сервер HA, сущность и настройки действия\"}",
+        "tot": "json"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 480,
+    "y": 340,
+    "wires": [
+      [
+        "f89ad2975c98ab91"
+      ]
+    ]
+  },
+  {
+    "id": "f89ad2975c98ab91",
+    "type": "debug",
+    "z": "82eb239a8a0a93ab",
+    "name": "Ошибка: смотрите статус узла",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 780,
+    "y": 340,
+    "wires": []
+  }
+]

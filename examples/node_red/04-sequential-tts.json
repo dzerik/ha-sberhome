@@ -1,0 +1,449 @@
+[
+  {
+    "id": "2cbaad056854a48e",
+    "type": "tab",
+    "label": "SberHome · 4. Сообщения последовательно",
+    "disabled": true,
+    "info": "Один пакет из 1–10 фраз, каждая до 500 символов. Следующая фраза отправляется после idle. Повторный пакет во время работы отклоняется. Тайм-аут/ошибка отменяет остаток без повтора; ручная отмена также вызывает media_stop. Настройте сервер, TTS и одинаковую колонку в Action и двух Wait Until."
+  },
+  {
+    "id": "ceb716245404d1c3",
+    "type": "server",
+    "name": "HA — настройте подключение",
+    "version": 6,
+    "addon": false,
+    "rejectUnauthorizedCerts": true,
+    "ha_boolean": [
+      "y",
+      "yes",
+      "true",
+      "on",
+      "home",
+      "open"
+    ],
+    "connectionDelay": true,
+    "cacheJson": true,
+    "heartbeat": false,
+    "heartbeatInterval": 30,
+    "areaSelector": "friendlyName",
+    "deviceSelector": "friendlyName",
+    "entitySelector": "friendlyName",
+    "statusSeparator": ": ",
+    "statusYear": "hidden",
+    "statusMonth": "short",
+    "statusDay": "numeric",
+    "statusHourCycle": "default",
+    "statusTimeFormat": "h:m",
+    "enableGlobalContextStore": false
+  },
+  {
+    "id": "a7e1268581662ae3",
+    "type": "comment",
+    "z": "2cbaad056854a48e",
+    "name": "Настройте одну и ту же колонку в четырёх синих узлах",
+    "info": "Action TTS: Target — TTS-провайдер, Data — media_player. Wait Until ×2 и Action Stop: та же колонка. Queue=none не накапливает устаревшие сообщения при потере HA.",
+    "x": 370,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "a021365236af5179",
+    "type": "inject",
+    "z": "2cbaad056854a48e",
+    "name": "Две фразы по очереди",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "[\"Первое сообщение.\",\"Второе сообщение, после окончания первого.\"]",
+    "payloadType": "json",
+    "x": 160,
+    "y": 150,
+    "wires": [
+      [
+        "0f7501e448719a2d"
+      ]
+    ]
+  },
+  {
+    "id": "0f7501e448719a2d",
+    "type": "function",
+    "z": "2cbaad056854a48e",
+    "name": "Пакет: начать",
+    "func": "const messages = msg.payload;\nif (!Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||\n    messages.some(text => typeof text !== 'string' || !text.trim() || text.length > 500) ||\n    typeof msg._msgid !== 'string' || !msg._msgid) {\n  return [null, {payload: {status: 'invalid_input', hint: 'Нужны 1–10 непустых строк, до 500 символов'}}];\n}\nif (flow.get('sberhome_batch_active')) {\n  return [null, {payload: {status: 'busy', hint: 'Дождитесь окончания пакета или отмените его'}}];\n}\nflow.set('sberhome_batch_active', msg._msgid);\nmsg.sberhomeBatch = {id: msg._msgid, messages: messages.slice(), index: 0};\nreturn [msg, null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "flow.set('sberhome_batch_active', null);\nflow.set('sberhome_batch_inflight', null);\nflow.set('sberhome_batch_cancel', null);",
+    "finalize": "flow.set('sberhome_batch_active', null);\nflow.set('sberhome_batch_inflight', null);\nflow.set('sberhome_batch_cancel', null);",
+    "libs": [],
+    "x": 420,
+    "y": 150,
+    "wires": [
+      [
+        "d858e8082c0f7578"
+      ],
+      [
+        "ef040026ac848b85"
+      ]
+    ]
+  },
+  {
+    "id": "d858e8082c0f7578",
+    "type": "ha-wait-until",
+    "z": "2cbaad056854a48e",
+    "name": "Дождаться свободного плеера",
+    "server": "ceb716245404d1c3",
+    "version": 3,
+    "outputs": 2,
+    "entities": {
+      "entity": [
+        "media_player.sberboom_ha_audio_output"
+      ],
+      "substring": [],
+      "regex": []
+    },
+    "property": "state",
+    "comparator": "is",
+    "value": "idle",
+    "valueType": "str",
+    "timeout": "60",
+    "timeoutType": "num",
+    "timeoutUnits": "seconds",
+    "checkCurrentState": true,
+    "blockInputOverrides": true,
+    "outputProperties": [],
+    "x": 730,
+    "y": 150,
+    "wires": [
+      [
+        "0b939f763d4bcd0c"
+      ],
+      [
+        "08af66ad7a240f90"
+      ]
+    ]
+  },
+  {
+    "id": "11a75a4522606ca8",
+    "type": "api-call-service",
+    "z": "2cbaad056854a48e",
+    "name": "TTS: текущая фраза",
+    "server": "ceb716245404d1c3",
+    "version": 7,
+    "debugenabled": false,
+    "action": "tts.speak",
+    "floorId": [],
+    "areaId": [],
+    "deviceId": [],
+    "entityId": [
+      "tts.piper"
+    ],
+    "labelId": [],
+    "data": "{\"media_player_entity_id\":\"media_player.sberboom_ha_audio_output\",\"message\": sberhomeText}",
+    "dataType": "jsonata",
+    "mergeContext": "",
+    "mustacheAltTags": false,
+    "outputProperties": [],
+    "queue": "none",
+    "blockInputOverrides": true,
+    "x": 1190,
+    "y": 150,
+    "wires": [
+      [
+        "d0a3dbf04ecfbb29"
+      ]
+    ]
+  },
+  {
+    "id": "ca686163a366a7d5",
+    "type": "ha-wait-until",
+    "z": "2cbaad056854a48e",
+    "name": "Дождаться окончания: idle",
+    "server": "ceb716245404d1c3",
+    "version": 3,
+    "outputs": 2,
+    "entities": {
+      "entity": [
+        "media_player.sberboom_ha_audio_output"
+      ],
+      "substring": [],
+      "regex": []
+    },
+    "property": "state",
+    "comparator": "is",
+    "value": "idle",
+    "valueType": "str",
+    "timeout": "60",
+    "timeoutType": "num",
+    "timeoutUnits": "seconds",
+    "checkCurrentState": true,
+    "blockInputOverrides": true,
+    "outputProperties": [],
+    "x": 1190,
+    "y": 340,
+    "wires": [
+      [
+        "92a7f51eca124cd4"
+      ],
+      [
+        "08af66ad7a240f90"
+      ]
+    ]
+  },
+  {
+    "id": "92a7f51eca124cd4",
+    "type": "function",
+    "z": "2cbaad056854a48e",
+    "name": "Пакет: следующая фраза",
+    "func": "const batch = msg.sberhomeBatch;\nif (!batch || flow.get('sberhome_batch_active') !== batch.id) return null;\nbatch.index += 1;\nif (batch.index >= batch.messages.length) {\n  flow.set('sberhome_batch_active', null);\n  return [null, {payload: {status: 'complete', count: batch.messages.length}}];\n}\nreturn [msg, null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 710,
+    "y": 340,
+    "wires": [
+      [
+        "d858e8082c0f7578"
+      ],
+      [
+        "ef040026ac848b85"
+      ]
+    ]
+  },
+  {
+    "id": "4a31f7b4ad0a641b",
+    "type": "inject",
+    "z": "2cbaad056854a48e",
+    "name": "Отменить пакет и звук",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "cancel",
+    "payload": "",
+    "payloadType": "date",
+    "x": 160,
+    "y": 390,
+    "wires": [
+      [
+        "08af66ad7a240f90"
+      ]
+    ]
+  },
+  {
+    "id": "846aad3a6cfe6cea",
+    "type": "catch",
+    "z": "2cbaad056854a48e",
+    "name": "Ошибка ожидания",
+    "scope": [
+      "d858e8082c0f7578",
+      "ca686163a366a7d5"
+    ],
+    "uncaught": false,
+    "x": 430,
+    "y": 330,
+    "wires": [
+      [
+        "08af66ad7a240f90"
+      ]
+    ]
+  },
+  {
+    "id": "08af66ad7a240f90",
+    "type": "function",
+    "z": "2cbaad056854a48e",
+    "name": "Пакет: отменить",
+    "func": "const cancel = msg.topic === 'cancel';\nconst batch = msg.sberhomeBatch;\nconst active = flow.get('sberhome_batch_active');\nif (cancel) {\n  if (flow.get('sberhome_batch_cancel')) return [{payload: {status: 'stopping'}}, null, null];\n  const cancelId = 'cancel:' + msg._msgid;\n  const inflight = flow.get('sberhome_batch_inflight');\n  flow.set('sberhome_batch_active', cancelId);\n  flow.set('sberhome_batch_cancel', {id: cancelId, batchId: inflight});\n  return [\n    {payload: {status: inflight ? 'waiting_for_tts' : 'stopping'}},\n    {reset: true},\n    inflight ? null : {sberhomeCancel: cancelId, payload: {}}\n  ];\n}\nif (!batch || active !== batch.id) return null;\nflow.set('sberhome_batch_active', null);\nreturn [\n  {payload: {status: msg.error ? 'action_failed' : 'timeout'}},\n  {reset: true},\n  null\n];",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 720,
+    "y": 390,
+    "wires": [
+      [
+        "ef040026ac848b85"
+      ],
+      [
+        "d858e8082c0f7578",
+        "ca686163a366a7d5"
+      ],
+      [
+        "6f756d2bac0f95f9"
+      ]
+    ]
+  },
+  {
+    "id": "6f756d2bac0f95f9",
+    "type": "api-call-service",
+    "z": "2cbaad056854a48e",
+    "name": "Stop после ручной отмены",
+    "server": "ceb716245404d1c3",
+    "version": 7,
+    "debugenabled": false,
+    "action": "media_player.media_stop",
+    "floorId": [],
+    "areaId": [],
+    "deviceId": [],
+    "entityId": [
+      "media_player.sberboom_ha_audio_output"
+    ],
+    "labelId": [],
+    "data": "{}",
+    "dataType": "json",
+    "mergeContext": "",
+    "mustacheAltTags": false,
+    "outputProperties": [],
+    "queue": "none",
+    "blockInputOverrides": true,
+    "x": 1020,
+    "y": 390,
+    "wires": [
+      [
+        "a43c209860438586"
+      ]
+    ]
+  },
+  {
+    "id": "8b4325a9113288d5",
+    "type": "catch",
+    "z": "2cbaad056854a48e",
+    "name": "Ошибка Stop",
+    "scope": [
+      "6f756d2bac0f95f9"
+    ],
+    "uncaught": false,
+    "x": 1030,
+    "y": 470,
+    "wires": [
+      [
+        "a43c209860438586"
+      ]
+    ]
+  },
+  {
+    "id": "a43c209860438586",
+    "type": "function",
+    "z": "2cbaad056854a48e",
+    "name": "Пакет: остановка завершена",
+    "func": "if (!msg.sberhomeCancel || flow.get('sberhome_batch_active') !== msg.sberhomeCancel) return null;\nflow.set('sberhome_batch_active', null);\nflow.set('sberhome_batch_cancel', null);\nreturn {payload: {status: msg.error ? 'stop_failed' : 'cancelled'}};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 730,
+    "y": 470,
+    "wires": [
+      [
+        "ef040026ac848b85"
+      ]
+    ]
+  },
+  {
+    "id": "ef040026ac848b85",
+    "type": "debug",
+    "z": "2cbaad056854a48e",
+    "name": "Результат пакета",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 420,
+    "y": 470,
+    "wires": []
+  },
+  {
+    "id": "0b939f763d4bcd0c",
+    "type": "function",
+    "z": "2cbaad056854a48e",
+    "name": "Пакет: перед отправкой",
+    "func": "const batch = msg.sberhomeBatch;\nif (!batch || flow.get('sberhome_batch_active') !== batch.id) return null;\nflow.set('sberhome_batch_inflight', batch.id);\nmsg.sberhomeText = batch.messages[batch.index];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 930,
+    "y": 150,
+    "wires": [
+      [
+        "11a75a4522606ca8"
+      ]
+    ]
+  },
+  {
+    "id": "d0a3dbf04ecfbb29",
+    "type": "function",
+    "z": "2cbaad056854a48e",
+    "name": "Пакет: ответ TTS",
+    "func": "const batch = msg.sberhomeBatch;\nif (!batch) return null;\nif (flow.get('sberhome_batch_inflight') === batch.id) flow.set('sberhome_batch_inflight', null);\nconst cancel = flow.get('sberhome_batch_cancel');\nif (cancel && cancel.batchId === batch.id && flow.get('sberhome_batch_active') === cancel.id) {\n  return [null, {sberhomeCancel: cancel.id, payload: {}}, null];\n}\nif (flow.get('sberhome_batch_active') !== batch.id) return null;\nreturn msg.error ? [null, null, msg] : [msg, null, null];",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1190,
+    "y": 250,
+    "wires": [
+      [
+        "ca686163a366a7d5"
+      ],
+      [
+        "6f756d2bac0f95f9"
+      ],
+      [
+        "08af66ad7a240f90"
+      ]
+    ]
+  },
+  {
+    "id": "c2b0aa8eacf3291e",
+    "type": "catch",
+    "z": "2cbaad056854a48e",
+    "name": "Ошибка TTS",
+    "scope": [
+      "11a75a4522606ca8"
+    ],
+    "uncaught": false,
+    "x": 1450,
+    "y": 250,
+    "wires": [
+      [
+        "d0a3dbf04ecfbb29"
+      ]
+    ]
+  }
+]

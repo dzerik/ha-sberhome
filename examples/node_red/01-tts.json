@@ -1,0 +1,166 @@
+[
+  {
+    "id": "b46e6f1c203c318e",
+    "type": "tab",
+    "label": "SberHome · 1. Озвучить текст",
+    "disabled": true,
+    "info": "Настройте HA Server, TTS-провайдер и media_player в узле Action. Затем включите вкладку и нажмите Inject. Импорт ничего не озвучивает."
+  },
+  {
+    "id": "777617969baae6af",
+    "type": "server",
+    "name": "HA — настройте подключение",
+    "version": 6,
+    "addon": false,
+    "rejectUnauthorizedCerts": true,
+    "ha_boolean": [
+      "y",
+      "yes",
+      "true",
+      "on",
+      "home",
+      "open"
+    ],
+    "connectionDelay": true,
+    "cacheJson": true,
+    "heartbeat": false,
+    "heartbeatInterval": 30,
+    "areaSelector": "friendlyName",
+    "deviceSelector": "friendlyName",
+    "entitySelector": "friendlyName",
+    "statusSeparator": ": ",
+    "statusYear": "hidden",
+    "statusMonth": "short",
+    "statusDay": "numeric",
+    "statusHourCycle": "default",
+    "statusTimeFormat": "h:m",
+    "enableGlobalContextStore": false
+  },
+  {
+    "id": "9f90732d9fbe20ef",
+    "type": "comment",
+    "z": "b46e6f1c203c318e",
+    "name": "Сначала настройте HA и сущности; вкладка выключена",
+    "info": "См. examples/node_red/README.md. Текст берётся из msg.payload. Повторный запуск заменяет текущую передачу HA.",
+    "x": 370,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "fa4ef6f80be2e307",
+    "type": "inject",
+    "z": "b46e6f1c203c318e",
+    "name": "Произнести фразу",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "Проверка аудиовыхода Home Assistant.",
+    "payloadType": "str",
+    "x": 170,
+    "y": 150,
+    "wires": [
+      [
+        "fcdeddf314991993"
+      ]
+    ]
+  },
+  {
+    "id": "fcdeddf314991993",
+    "type": "api-call-service",
+    "z": "b46e6f1c203c318e",
+    "name": "TTS: выбранная колонка",
+    "server": "777617969baae6af",
+    "version": 7,
+    "debugenabled": false,
+    "action": "tts.speak",
+    "floorId": [],
+    "areaId": [],
+    "deviceId": [],
+    "entityId": [
+      "tts.piper"
+    ],
+    "labelId": [],
+    "data": "{\"media_player_entity_id\":\"media_player.sberboom_ha_audio_output\",\"message\":payload}",
+    "dataType": "jsonata",
+    "mergeContext": "",
+    "mustacheAltTags": false,
+    "outputProperties": [],
+    "queue": "none",
+    "blockInputOverrides": true,
+    "x": 480,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "7e41d857ce2cb6b4",
+    "type": "catch",
+    "z": "b46e6f1c203c318e",
+    "name": "Ошибка действия",
+    "scope": [
+      "fcdeddf314991993"
+    ],
+    "uncaught": false,
+    "x": 300,
+    "y": 300,
+    "wires": [
+      [
+        "b39b94b7d169337e"
+      ]
+    ]
+  },
+  {
+    "id": "b39b94b7d169337e",
+    "type": "change",
+    "z": "b46e6f1c203c318e",
+    "name": "Краткая диагностика",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"status\":\"action_failed\",\"hint\":\"Проверьте сервер HA, сущность и настройки действия\"}",
+        "tot": "json"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 530,
+    "y": 300,
+    "wires": [
+      [
+        "6ec0d0f25dbfa1ab"
+      ]
+    ]
+  },
+  {
+    "id": "6ec0d0f25dbfa1ab",
+    "type": "debug",
+    "z": "b46e6f1c203c318e",
+    "name": "Ошибка: смотрите статус узла",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 830,
+    "y": 300,
+    "wires": []
+  }
+]
