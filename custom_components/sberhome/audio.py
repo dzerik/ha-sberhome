@@ -45,6 +45,7 @@ class AudioSource(Protocol):
 
 
 class AudioSession(Protocol):
+    async def async_speak(self, message: str) -> None: ...
     async def async_probe(self) -> None: ...
     async def async_play(
         self, frames: AsyncIterator[bytes], *, on_progress: Callable[[int], None] | None = None
@@ -125,6 +126,8 @@ class SpeakerAudioManager:
         self._devices: dict[str, Any] = {}
         self._listeners: set[Callable[[], None]] = set()
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._speech_tasks: set[asyncio.Task[Any]] = set()
+        self._speech_locks: dict[str, asyncio.Lock] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._clock: Any = None
         self._closed = False
@@ -521,6 +524,50 @@ class SpeakerAudioManager:
                 state.available = False
             self._notify()
 
+    async def async_speak(self, serial: str, message: str) -> None:
+        """Native speech for an owned speaker; independent of stream opt-in/codec."""
+        from .aiosber.sbercast.errors import CastProtocolError
+        from .aiosber.sbercast.wire import speech_payload
+
+        try:
+            speech_payload(message)
+        except CastProtocolError:
+            raise AudioError("speech_invalid_message") from None
+        if self._closed:
+            raise AudioError("speech_unavailable")
+        task = asyncio.current_task()
+        assert task is not None
+        self._speech_tasks.add(task)
+        try:
+            async with self._speech_locks.setdefault(serial, asyncio.Lock()):
+                if self._closed:
+                    raise AudioError("speech_unavailable")
+                device = await self._device(serial)
+                host = await self.resolver(device)
+                if self._closed:
+                    raise AudioError("speech_unavailable")
+                session = self._new_session(host, device)
+                try:
+                    await session.async_speak(message)
+                finally:
+                    await session.async_close()
+        except AudioError:
+            raise
+        except CastCertificateError:
+            invalidate = getattr(self.backend, "invalidate", None)
+            if callable(invalidate):
+                invalidate()
+            raise AudioError("audio_certificate_mismatch") from None
+        except AuthError:
+            invalidate = getattr(self.backend, "invalidate", None)
+            if callable(invalidate):
+                invalidate()
+            raise AudioError("audio_auth_required") from None
+        except Exception:
+            raise AudioError("speech_unavailable") from None
+        finally:
+            self._speech_tasks.discard(task)
+
     async def async_test(self, serial: str) -> None:
         await self.async_play(serial, "", test=True)
 
@@ -552,6 +599,11 @@ class SpeakerAudioManager:
         await asyncio.shield(self._close_task)
 
     async def _async_close_resources(self) -> None:
+        speech = tuple(self._speech_tasks)
+        for task in speech:
+            task.cancel()
+        if speech:
+            await asyncio.gather(*speech, return_exceptions=True)
         refresh, self._refresh_task = self._refresh_task, None
         if refresh:
             refresh.cancel()

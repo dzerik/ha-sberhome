@@ -141,13 +141,50 @@ class SberCastSession:
         ws = await self._connect()
         await ws.close()
 
-    async def _exchange(self, ws: CastWebSocket, payload: bytes, timeout: float) -> None:
+    async def async_speak(self, message: str) -> None:
+        """Send native speech and await its ACK, without starting an audio stream."""
+        payload = wire.speech_payload(message)
+        if self._closed or self._owner is not None:
+            raise RuntimeError("Audio session is closed or busy")
+        self._owner = asyncio.current_task()
+        ws: CastWebSocket | None = None
+        failure: CastTransportError | None = None
+        try:
+            ws = await self._connect()
+            await self._exchange(ws, payload, COMMAND_TIMEOUT, command_field=158)
+        except (CastAuthError, CastProtocolError):
+            raise
+        except Exception as error:
+            failure = CastTransportError.from_error(error)
+        finally:
+            try:
+                if ws is not None:
+                    cleanup = asyncio.create_task(ws.close())
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        await cleanup
+                        raise
+            finally:
+                self._owner = None
+        if failure is not None:
+            raise failure from None
+
+    async def _exchange(
+        self, ws: CastWebSocket, payload: bytes, timeout: float, *, command_field: int = 160
+    ) -> None:
         message_id = str(uuid.uuid4()).encode()
         async with self._exchange_lock:
             try:
                 async with asyncio.timeout(timeout):
                     await ws.send(
-                        wire.envelope(payload, self._device.token, self._source_id, message_id)
+                        wire.envelope(
+                            payload,
+                            self._device.token,
+                            self._source_id,
+                            message_id,
+                            command_field=command_field,
+                        )
                     )
                     while True:
                         result = wire.ack(await ws.recv(), message_id)

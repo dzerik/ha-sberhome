@@ -290,7 +290,7 @@ Zigbee/Matter readiness + position select + LED-индикатор. У «Сбе�
 | `vacuum` | роботы-пылесосы (старт/пауза/док/зоны/программы) | `vacuum.robot` |
 | `button` | **запуск Sber-сценария**, домофон, ручной refetch устройства | `button.sber_scenarios_uhod_iz_doma` |
 | `event` | **голосовые срабатывания** сценариев, scenario-кнопки (click/double/long) | `event.sber_scenario_marker_odin` |
-| `notify` | **TTS-суррогат** (озвучка) + **TTC-суррогат** (команда ассистенту) per home | `notify.moi_dom_sber_tts_moi_dom`, `notify.moi_dom_sber_ttc_moi_dom` |
+| `notify` | **Нативный TTS** (озвучка) + **TTC-суррогат** (команда ассистенту) per home | `notify.moi_dom_sber_tts_moi_dom`, `notify.moi_dom_sber_ttc_moi_dom` |
 | `update` | обновления прошивки устройств | `update.lyustra_proshivka` |
 
 ### Нематериальные сущности (двусторонняя интеграция HA ↔ Sber)
@@ -1056,106 +1056,42 @@ Aggregated state:
 
 `available=False` если все устройства группы offline.
 
-## TTS surrogate — произношение через Sber-колонки (v5.6.0+, 🧪 EXPERIMENTAL)
+## Нативный TTS — озвучка через колонки Sber
 
-> **🧪 EXPERIMENTAL.** Каждый вызов = 2–3 API-call'а в облако Sber.
-> Не для частых уведомлений (>1/мин). Sber может изменить wire-формат
-> или начать лимитировать.
+Существующие `sberhome.tts_send` и `notify.<дом>_sber_tts_<дом>` передают
+текст напрямую колонке по SberCast WSS в локальной сети. Колонка использует
+штатный синтез речи. Сценарий в облаке больше не создаётся и не обновляется;
+прежние автоматизации и идентификаторы notify сохраняются.
 
-Для каждого дома Sber регистрируется HA-entity
-`notify.<дом>_sber_tts_<дом>`. Вызов:
-
-```yaml
-automation:
-  - alias: "Уведомление об ужине"
-    trigger:
-      platform: time
-      at: "19:00:00"
-    action:
-      - service: notify.send_message
-        target:
-          entity_id: notify.moi_dom_sber_tts_moi_dom
-        data:
-          message: "Ужин готов"
-```
-
-Под капотом: интеграция находит (или создаёт) один Sber-сценарий-болванку
-per home с маркером в description, PUT'ит `pronounce_data.phrase` +
-`device_ids`, POST /run. Sber произносит фразу через указанные колонки.
-
-### Управление и тестирование через UI
-
-Открой панель SberHome → вкладка **Automations** → segment **🔊 TTS**:
-
-- Статус surrogate-сценариев per home (создан / не создан, кнопка
-  «Создать сейчас»).
-- Тестовая форма: дом, фраза, выбор колонок. Показывает реальный
-  latency после вызова.
-- Автогенерированный YAML-сниппет для копи-пасты в `configuration.yaml`.
-
-### Выбор колонок
-
-По умолчанию — все колонки указанного дома (тип `sber_speaker` через
-`image_set_type` / `full_categories[0].slug`).
-
-Override — через `data.device_ids` (raw Sber UUIDs, можно найти в
-UI-табе или в device-table):
+Нужны вход через **Сбер ID**, колонка в том же аккаунте, её серийный номер
+в данных устройства и доступ HA к её LAN-адресу. Вход по SMS не предоставляет
+нужную авторизацию SberCast. Включать потоковый аудиовыход HA не требуется:
+TTS не использует кодек, UDP или синхронизацию часов. Работа без Интернета
+не заявлена. Аппаратно подтверждена R2; другие модели требуют проверки владельцами.
 
 ```yaml
+action: sberhome.tts_send
 data:
-  message: "Только кухня"
+  message: "На кухне {{ states('sensor.kitchen_temperature') }} градусов"
   device_ids:
-    - "<sber-device-uuid-kitchen-speaker>"
+    - "<raw-sber-device-uuid>"
 ```
 
-HA `target` (media_player entity_id) пока **не резолвится** — будет
-в будущей минорной версии. Используйте `data.device_ids`.
+`device_ids` — UUID Сбера из панели Devices, а не HA device_id/entity_id.
+Без списка сервис отправляет сообщение всем колонкам всех домов.
+`notify.send_message` с прежней notify-сущностью адресует все колонки её дома;
+для явного выбора колонок используйте `sberhome.tts_send`.
 
-> **⚠️ HA 2023.7+**: схема сервиса `notify.send_message` стала строгой —
-> `device_ids` внутри `data` отклоняется валидатором (`extra keys not
-> allowed @ data['device_ids']`). Если вы получаете именно эту ошибку,
-> используйте сервис `sberhome.tts_send` (v5.38.0+): он принимает
-> `device_ids` как обычный параметр, а не внутри `data`:
+Во вкладке **Automations → 🔊 TTS** остаются выбор дома, колонок, текст,
+проверка и пример YAML. Кнопка создания сценария больше не нужна.
+Сообщение после рендеринга шаблона должно содержать 1–1000 символов.
 
-```yaml
-automation:
-  - alias: Озвучить на кухонной колонке
-    trigger:
-      - platform: state
-        entity_id: binary_sensor.hallway_motion
-        to: "on"
-    action:
-      - service: sberhome.tts_send
-        data:
-          message: "В коридоре движение"
-          device_ids:
-            - "<sber-device-uuid-kitchen-speaker>"
-```
-
-Аналогичный сервис `sberhome.ttc_send` (v5.38.0+) выполняет **ассистент-команду**
-(не озвучивает дословно, а исполняет — «Расскажи анекдот», «Включи Bluetooth»):
-
-```yaml
-      - service: sberhome.ttc_send
-        data:
-          message: "Поставь таймер на 5 минут"
-          device_ids:
-            - "<sber-device-uuid-kitchen-speaker>"
-```
-
-> **Роутинг device→home:** `device_ids` автоматически группируются по
-> дому-владельцу — команда уходит только в дом, которому принадлежит колонка.
-> Без `device_ids` — broadcast на все колонки всех домов (дома без колонок
-> пропускаются). Если колонки не найдены или облако не приняло команду,
-> сервис завершается ошибкой (в 5.43.0 и раньше — ответом `{"ok": false}`).
-
-### Лимиты
-
-- 1 surrogate scenario per home создаётся при первом use.
-- Concurrency: при одновременных вызовах на один home — race на edit'е,
-  Sber произнесёт что-то.
-- Latency: ~500ms–2s на вызов.
-- API rate: 2–3 request per call. Не для high-freq.
+Подтверждение и показанное время означают **приём команды**, а не окончание
+речи. Очередь, прерывание/отмена речи и восстановление музыки не заявлены.
+После тайм-аута запрос автоматически не повторяется: колонка могла его принять.
+При отправке нескольким колонкам возможен частичный успех; ошибка возвращается
+вызывающему. Прежние TTS-сценарии остаются в аккаунте, но не используются;
+при необходимости их можно удалить вручную. TTC пока использует прежний механизм.
 
 ## TTC surrogate — команда ассистенту из HA (v5.32.0+, 🧪 EXPERIMENTAL)
 

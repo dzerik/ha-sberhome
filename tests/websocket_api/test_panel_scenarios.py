@@ -182,7 +182,11 @@ async def test_surrogate_status_falls_back_to_cache_when_cloud_fails(
 
     response = await panel(f"{kind}_surrogate/status")
 
-    assert response["result"]["homes"][0]["scenario_id"] == "cached-sc"
+    if kind == "tts":
+        assert response["result"]["mode"] == "native"
+        assert response["result"]["homes"][0]["scenario_id"] is None
+    else:
+        assert response["result"]["homes"][0]["scenario_id"] == "cached-sc"
 
 
 @pytest.mark.parametrize("kind", ["tts", "ttc"])

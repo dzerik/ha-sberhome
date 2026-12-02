@@ -1,10 +1,7 @@
-"""HA NotifyEntity platform — TTS surrogate per home.
+"""Per-home native TTS and legacy TTC notifications with stable entity IDs.
 
-🧪 EXPERIMENTAL. См. CHANGELOG v5.6.0 + spec. Каждый вызов делает 2-3
-API request'а к облаку Sber (PUT scenario → POST /run). Не для частых
-уведомлений (>1/мин). Уведомление на несколько notify-сущностей сразу
-отправляется по одной (``PARALLEL_UPDATES``); одновременные отдельные вызовы
-не упорядочиваются.
+TTS sends text directly over SberCast; TTC still uses its cloud scenario.
+Calls to several notify entities are scheduled separately by Home Assistant.
 """
 
 from __future__ import annotations
@@ -89,10 +86,9 @@ class _SberHomeNotifyBase(CoordinatorEntity["SberHomeCoordinator"], NotifyEntity
 
 
 class SberHomeTtsNotify(_SberHomeNotifyBase):
-    """🧪 EXPERIMENTAL — TTS surrogate через edit-then-run Sber-сценария.
+    """Native speech through SberCast; existing per-home notify identity is retained.
 
-    Каждый вызов делает 2-3 API request'а к облаку Sber. Не для частых
-    уведомлений. См. CHANGELOG v5.6.0.
+    A successful call acknowledges acceptance, not completion of speech.
     """
 
     def __init__(

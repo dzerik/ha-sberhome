@@ -67,8 +67,27 @@ def fields(raw: bytes) -> dict[int, int | bytes]:
     return values
 
 
-def envelope(audio: bytes, token: str, source_id: str, message_id: bytes) -> bytes:
-    """BACKEND_JWT token type0, StarCommand160 on CastRequest3."""
+def speech_payload(message: str) -> bytes:
+    """AssistantTextToSpeech158: empty BaseCommand1 and UTF8 text2.
+
+    Limit our public API to 1000 characters; the firmware limit is unknown.
+    A successful ACK means accepted, not finished speaking.
+    """
+    if not isinstance(message, str) or not message.strip() or len(message) > 1000:
+        raise CastProtocolError("Invalid speech message", diagnostic_code="invalid_tts_message")
+    try:
+        encoded = message.encode("utf-8")
+    except UnicodeEncodeError:
+        raise CastProtocolError(
+            "Invalid speech message", diagnostic_code="invalid_tts_message"
+        ) from None
+    return field(1, b"") + field(2, encoded)
+
+
+def envelope(
+    audio: bytes, token: str, source_id: str, message_id: bytes, *, command_field: int = 160
+) -> bytes:
+    """BACKEND_JWT StarCommand; default160 preserves the streaming contract."""
     return b"".join(
         (
             field(1, 3),
@@ -76,7 +95,7 @@ def envelope(audio: bytes, token: str, source_id: str, message_id: bytes) -> byt
             field(3, token.encode()),
             field(6, 0),
             field(7, b"SberHome audio"),
-            field(8, field(1, field(160, audio))),
+            field(8, field(1, field(command_field, audio))),
             field(10, 1),
             field(11, source_id.encode()),
         )

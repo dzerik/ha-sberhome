@@ -155,7 +155,7 @@
     },
     "tts_send": {
       "name": "Matnni ovozlashtirish (TTS)",
-      "description": "Xabarni Sber kolonkalarida xizmat TTS-ssenariysi orqali ovozlashtirish. notify.send_message dan farqli ravishda bu yerda device_ids oddiy maydon. Standart boʻyicha — barcha uylarning barcha kolonkalari.",
+      "description": "Matnni Sber karnaylariga mahalliy tarmoq orqali bevosita yuborish. Sber ID avtorizatsiyasi va LAN ulanishi kerak; ssenariy yaratilmaydi. Ko‘pi bilan 1000 belgi. Odatda barcha uylardagi barcha karnaylar ishlatiladi.",
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
@@ -614,6 +614,15 @@
     },
     "audio_playback_failed": {
       "message": "Karnayda ovozni ijro etib boʻlmadi. Ulanishni tekshiring va qayta urinib koʻring."
+    },
+    "speech_invalid_message": {
+      "message": "1000 belgidan oshmaydigan bo‘sh bo‘lmagan xabar kiriting."
+    },
+    "speech_invalid_target": {
+      "message": "Tanlangan uydan seriya raqami mavjud Sber karnaylarini tanlang."
+    },
+    "speech_unavailable": {
+      "message": "Ovoz chiqarish mavjud emas. Sber ID avtorizatsiyasi, karnay va mahalliy tarmoqni tekshiring."
     }
   }
 }

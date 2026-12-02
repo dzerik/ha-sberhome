@@ -155,7 +155,7 @@
     },
     "tts_send": {
       "name": "Speak text (TTS)",
-      "description": "Speak the message on Sber speakers via the TTS surrogate scenario. Unlike notify.send_message, device_ids is a regular field here. By default all speakers in all homes are used.",
+      "description": "Send text directly to Sber speakers over the local network using their built-in speech synthesis. Requires Sber ID authorization and LAN access; no scenario is created. Maximum 1000 characters. By default all speakers in all homes are used.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -614,6 +614,15 @@
     },
     "audio_playback_failed": {
       "message": "Could not play audio on the speaker. Check its connection and try again."
+    },
+    "speech_invalid_message": {
+      "message": "Enter a non-empty message of at most 1000 characters."
+    },
+    "speech_invalid_target": {
+      "message": "Select Sber speakers from the chosen home with an available serial number."
+    },
+    "speech_unavailable": {
+      "message": "Native speech is unavailable. Check Sber ID authorization, the speaker and the local network."
     }
   }
 }
