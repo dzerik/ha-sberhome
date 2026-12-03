@@ -21,6 +21,7 @@ from .aiosber.sbercast import CastCertificateError, CastProtocolError
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
+    from .aiosber.sbercast.transport import WebSocketFactory
     from .aiosber.sbercast.voice import VoiceCommandResult
     from .coordinator import SberHomeCoordinator
 
@@ -266,14 +267,17 @@ class SpeakerAudioManager:
                 self.async_initialize(), "sberhome audio discovery"
             )
 
-    def _new_session(self, host: str, device: Any) -> AudioSession:
+    def _new_session(
+        self, host: str, device: Any, *, ws_factory: WebSocketFactory | None = None
+    ) -> AudioSession:
+        options: dict[str, Any] = {"ws_factory": ws_factory} if ws_factory is not None else {}
         if self._session_factory:
-            return self._session_factory(host, device, self.source_id)
+            return self._session_factory(host, device, self.source_id, **options)
         from .aiosber.sbercast import SberCastSession, StarPtpClock
 
         if self._clock is None:
             self._clock = StarPtpClock()
-        return SberCastSession(host, device, self.source_id, clock=self._clock)
+        return SberCastSession(host, device, self.source_id, clock=self._clock, **options)
 
     def _new_source(self, source: str) -> AudioSource:
         if self._codec_factory:
@@ -596,18 +600,16 @@ class SpeakerAudioManager:
                 host = await self.resolver(device)
                 if self._closed:
                     raise AudioError(error_code)
-                async with contextlib.AsyncExitStack() as stack:
-                    if borrow_transport:
-                        from .voice_coexistence import async_voice_transport_lease
+                from .voice_coexistence import async_speech_transport
 
-                        if serial in self._tasks:
-                            raise AudioError("voice_busy")
-                        await stack.enter_async_context(
-                            async_voice_transport_lease(self.hass, host, serial)
-                        )
+                if borrow_transport and serial in self._tasks:
+                    raise AudioError("voice_busy")
+                async with async_speech_transport(
+                    self.hass, host, serial, borrow_transport=borrow_transport
+                ) as ws_factory:
                     if self._closed:
                         raise AudioError(error_code)
-                    session = self._new_session(host, device)
+                    session = self._new_session(host, device, ws_factory=ws_factory)
                     try:
                         return await operation(session)
                     finally:

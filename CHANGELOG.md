@@ -1,5 +1,15 @@
 # Changelog
 
+## [6.6.0] — 2026-12-03
+
+### Added
+- Native TTS and assistant voice input automatically reuse the existing socket of a matching SBoom 0.41.0+ entry. Native polling, push notifications and local SBoom controls remain active; JWT and peer-certificate verification remain owned by SberHome.
+- Without SBoom, the existing direct JWT connection remains available with no PIN pairing or '+' press. SBoom 0.40.x keeps the legacy temporary voice lease; native TTS keeps direct compatibility with older versions.
+
+### Security & reliability
+- A selected shared connection is never retried through a direct connection after failure, preventing duplicate assistant actions. A mismatched shared TLS peer receives no JWT.
+- Regression tests cover routing, ambiguous entries, cancellation, legacy compatibility, and real native-session certificate verification.
+
 ## [6.5.1] — 2026-12-03
 
 ### Fixed

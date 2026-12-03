@@ -63,3 +63,102 @@ async def test_native_speech_closed_owner_sends_nothing(native_audio_setup):
         await manager.async_speak("SN1", "hello")
     backend.async_devices.assert_not_awaited()
     assert not sessions
+
+
+@pytest.mark.parametrize("voice", [False, True])
+async def test_speech_manager_uses_selected_shared_factory(native_audio_setup, monkeypatch, voice):
+    from contextlib import asynccontextmanager
+
+    from custom_components.sberhome import voice_coexistence
+
+    manager, _, _, _, _ = native_audio_setup
+    delivered = []
+    cleanup = []
+
+    class Channel:
+        async def send(self, raw):
+            delivered.append(raw)
+
+    channel = Channel()
+
+    async def factory(host, context):
+        assert host == "192.0.2.1"
+        return channel
+
+    @asynccontextmanager
+    async def selected(*args, **kwargs):
+        try:
+            yield factory
+        finally:
+            cleanup.append("released")
+
+    class Session:
+        def __init__(self, host, device, source, **kwargs):
+            self.factory = kwargs.get("ws_factory")
+
+        async def async_speak(self, text):
+            assert self.factory is not None, "selected shared factory was dropped"
+            ws = await self.factory("192.0.2.1", None)
+            await ws.send(b"tts-command")
+
+        async def async_send_voice(self, pcm):
+            await self.async_speak("voice")
+            return "complete"
+
+        async def async_close(self):
+            cleanup.append("session")
+
+    monkeypatch.setattr(voice_coexistence, "async_speech_transport", selected)
+    manager._session_factory = Session
+    if voice:
+        assert await manager.async_send_voice("SN1", bytes(640)) == "complete"
+    else:
+        await manager.async_speak("SN1", "text")
+    assert delivered == [b"tts-command"]
+    assert cleanup == ["session", "released"]
+    await manager.async_close()
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+async def test_real_native_session_checks_shared_peer_before_jwt(
+    native_audio_setup, monkeypatch, mismatch
+):
+    from contextlib import asynccontextmanager
+    from dataclasses import replace
+
+    from custom_components.sberhome import voice_coexistence
+    from custom_components.sberhome.aiosber.sbercast import wire
+
+    from .aiosber.sbercast.test_backend import SOURCE
+    from .aiosber.sbercast.test_session import Harness
+
+    manager, _, backend, _, _ = native_audio_setup
+    harness = Harness()
+    manager._source_id = SOURCE
+    manager._session_factory = None
+    backend.async_devices.return_value = [replace(harness.device, serial="SN1")]
+    if mismatch:
+        harness.ws.peer_certificate = b"wrong peer"
+
+    @asynccontextmanager
+    async def shared():
+        yield harness.ws
+
+    async def controllers(*args, **kwargs):
+        from types import SimpleNamespace
+
+        return [SimpleNamespace(async_cast_channel=shared)]
+
+    monkeypatch.setattr(voice_coexistence, "_controllers", controllers)
+    if mismatch:
+        with pytest.raises(AudioError, match="audio_certificate_mismatch"):
+            await manager.async_speak("SN1", "hello")
+        assert harness.ws.sent == []
+    else:
+        await manager.async_speak("SN1", "hello")
+        assert len(harness.ws.sent) == 1
+        env = wire.fields(harness.ws.sent[0])
+        assert env[3] == harness.device.token.encode()
+        assert 158 in wire.fields(wire.fields(env[8])[1])
+    assert harness.ws.closed
+    await manager.async_close()

@@ -2,15 +2,20 @@
 
 import asyncio
 import ipaddress
+import logging
 import socket
+import ssl
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
+from .aiosber.sbercast.transport import CastWebSocket, WebSocketFactory
 from .audio import AudioError
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def _addresses(host: str, *, resolve: bool) -> set[str]:
@@ -28,7 +33,9 @@ async def _addresses(host: str, *, resolve: bool) -> set[str]:
         return {str(record[4][0]) for record in records}
 
 
-async def _controllers(hass: HomeAssistant, host: str, serial: str) -> list[Any]:
+async def _controllers(
+    hass: HomeAssistant, host: str, serial: str, *, require_transport: bool = True
+) -> list[Any]:
     controllers = []
     states = {
         ConfigEntryState.LOADED,
@@ -55,9 +62,14 @@ async def _controllers(hass: HomeAssistant, host: str, serial: str) -> list[Any]
             continue
         if entry.state is not ConfigEntryState.LOADED:
             raise AudioError("voice_transport_busy")
-        if not callable(getattr(coordinator, "async_transport_lease", None)):
+        if require_transport and not (
+            callable(getattr(coordinator, "async_cast_channel", None))
+            or callable(getattr(coordinator, "async_transport_lease", None))
+        ):
             raise AudioError("voice_update_required")
         controllers.append(coordinator)
+    if len(controllers) > 1:
+        raise AudioError("voice_transport_busy")
     return controllers
 
 
@@ -76,3 +88,35 @@ async def async_voice_transport_lease(
         for coordinator in controllers:
             await stack.enter_async_context(coordinator.async_transport_lease())
         yield
+
+
+@asynccontextmanager
+async def async_speech_transport(
+    hass: HomeAssistant, host: str, serial: str, *, borrow_transport: bool = False
+) -> AsyncIterator[WebSocketFactory | None]:
+    """Choose one transport before delivery; never replay via a second path."""
+    controllers = await _controllers(hass, host, serial, require_transport=borrow_transport)
+    shared = getattr(controllers[0], "async_cast_channel", None) if controllers else None
+    if callable(shared):
+        async with shared() as channel:
+            used = False
+
+            async def factory(_host: str, _context: ssl.SSLContext) -> CastWebSocket:
+                nonlocal used
+                if used:
+                    raise RuntimeError("shared channel already consumed")
+                used = True
+                return cast(CastWebSocket, channel)
+
+            _LOGGER.debug("Local speech transport: shared_sboom")
+            yield factory
+        return
+    async with AsyncExitStack() as stack:
+        if borrow_transport:
+            for coordinator in controllers:
+                await stack.enter_async_context(coordinator.async_transport_lease())
+        _LOGGER.debug(
+            "Local speech transport: %s",
+            "legacy_lease" if borrow_transport and controllers else "direct",
+        )
+        yield None
