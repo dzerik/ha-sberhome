@@ -25,6 +25,7 @@ from .transport import (
     default_websocket,
     pinned_context,
 )
+from .voice import VoiceCommandResult, VoiceTransport, validate_pcm
 
 COMMAND_TIMEOUT = 4.0
 STOP_TIMEOUT = 1.0
@@ -130,7 +131,16 @@ class SberCastSession:
         if not hmac.compare_digest(
             hashlib.sha256(ws.peer_certificate).hexdigest(), self._device.fingerprint
         ):
-            await ws.close()
+            cleanup = asyncio.create_task(ws.close())
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                while not cleanup.done():
+                    with suppress(asyncio.CancelledError, Exception):
+                        await asyncio.shield(cleanup)
+                if not cleanup.cancelled():
+                    cleanup.exception()
+                raise
             raise CastCertificateError("Audio peer certificate does not match the backend")
         return ws
 
@@ -169,6 +179,23 @@ class SberCastSession:
                 self._owner = None
         if failure is not None:
             raise failure from None
+
+    async def async_send_voice(self, pcm: bytes) -> VoiceCommandResult:
+        """Stream mono 16 kHz PCM16LE to the authenticated receiver's assistant."""
+        validate_pcm(pcm)
+        if self._closed or self._owner is not None:
+            raise RuntimeError("Audio session is closed or busy")
+        self._owner = asyncio.current_task()
+        try:
+            ws = await self._connect()
+            return await VoiceTransport(ws, self._device.token, self._source_id).run(pcm)
+        except (CastAuthError, CastProtocolError):
+            raise
+        except Exception as error:
+            failure = CastTransportError.from_error(error)
+        finally:
+            self._owner = None
+        raise failure from None
 
     async def _exchange(
         self, ws: CastWebSocket, payload: bytes, timeout: float, *, command_field: int = 160

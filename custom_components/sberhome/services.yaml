@@ -118,3 +118,32 @@ ttc_send:
       required: false
       selector:
         object:
+
+voice_send:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: sberhome
+    message:
+      required: true
+      selector:
+        text:
+    device_ids:
+      required: true
+      selector:
+        object:
+    tts_entity_id:
+      required: false
+      selector:
+        entity:
+          domain: tts
+    language:
+      required: false
+      selector:
+        text:
+    tts_options:
+      required: false
+      selector:
+        object:

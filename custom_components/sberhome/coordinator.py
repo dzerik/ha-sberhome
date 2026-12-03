@@ -91,6 +91,7 @@ from .settings import read_settings
 from .state_diff import DiffCollector
 from .ttc_surrogate import TtcSurrogateService
 from .tts_surrogate import TtsSurrogateService
+from .voice_commands import VoiceCommandService
 from .ws_devtools import WsDevToolsRecorder
 
 # Пауза между неуспешной командой и retry. 1 sec ловит большую часть
@@ -467,6 +468,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # edit-then-run механизм, отдельный кэш и marker.
         self.ttc_surrogates: dict[str, str] = {}
         self.ttc_service: TtcSurrogateService = TtcSurrogateService(self)
+        self.voice_service = VoiceCommandService(self)
 
     @property
     def devices(self) -> dict[str, DeviceDto]:
@@ -2157,6 +2159,8 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ws_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await ws_task
+        if (voice := getattr(self, "voice_service", None)) is not None:
+            await voice.async_close()
         if self.audio is not None:
             await self.audio.async_close()
         await self.intent_dispatcher.async_shutdown()

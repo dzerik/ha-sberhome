@@ -218,6 +218,36 @@
           "description": "Channel number."
         }
       }
+    },
+    "voice_send": {
+      "name": "Send a voice command",
+      "description": "Synthesize text with the selected Home Assistant TTS engine and send it to the speaker assistant.",
+      "fields": {
+        "message": {
+          "name": "Command",
+          "description": "Text or Jinja template to synthesize and send as a command."
+        },
+        "device_ids": {
+          "name": "Speakers",
+          "description": "Explicit Sber speaker identifiers from the Voice commands panel."
+        },
+        "tts_entity_id": {
+          "name": "TTS engine",
+          "description": "Configured Home Assistant TTS entity; omitted uses the default engine."
+        },
+        "language": {
+          "name": "Language",
+          "description": "Synthesis language supported by the selected TTS engine."
+        },
+        "tts_options": {
+          "name": "TTS options",
+          "description": "Options supported by the selected TTS engine, such as a voice."
+        },
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+        }
+      }
     }
   },
   "issues": {
@@ -623,6 +653,24 @@
     },
     "speech_unavailable": {
       "message": "Native speech is unavailable. Check Sber ID authorization, the speaker and the local network."
+    },
+    "voice_invalid_audio": {
+      "message": "Unable to decode audio. Use a recording up to 28 seconds and a file up to 2 MiB."
+    },
+    "voice_invalid_target": {
+      "message": "Select one to ten available speakers in the selected home."
+    },
+    "voice_invalid_message": {
+      "message": "Enter a command up to 1000 characters and check its template."
+    },
+    "voice_tts_unavailable": {
+      "message": "Unable to obtain Home Assistant TTS audio. Check the engine, language and options."
+    },
+    "voice_unavailable": {
+      "message": "Unable to send the voice command. Check the speaker on the local network and Sber ID authorization."
+    },
+    "voice_timeout": {
+      "message": "Voice command timed out. Check whether the speaker acted before trying again."
     }
   }
 }

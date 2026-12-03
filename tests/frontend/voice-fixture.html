@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SberHome voice test</title>
+<style>
+  body {
+    margin: 0;
+    font: 14px Roboto, system-ui, sans-serif;
+    --primary-color: #036d9e;
+    --primary-text-color: #212121;
+    --secondary-text-color: #555;
+    --divider-color: #c6cacf;
+    --card-background-color: #fff;
+    --primary-background-color: #f5f6f7;
+    --error-color: #a62232;
+    color: var(--primary-text-color);
+    background: var(--primary-background-color);
+  }
+</style>
+<script type="module">
+  import "/custom_components/sberhome/www/components/sberhome-automations-view.js?v=fixture";
+
+  const speaker = (id, name, online, available) => ({ id, name, online, available });
+  const kitchen = "32f749fe-d153-4918-b1ef-22802f8c67a7";
+  const bedroom = "2e479bc5-317d-4500-9db4-328f5f5189e8";
+  window.voiceStatus = {
+    loaded: true,
+    homes: [
+      { home_id: "home-one", name: "Home", speakers: [
+        speaker(kitchen, "Kitchen", true, true),
+        speaker(bedroom, "Bedroom", true, true),
+        speaker("9304a2d8-cce1-4913-91cb-80a13571dc2f", "Garage", false, false),
+      ] },
+      { home_id: "home-two", name: "Cottage", speakers: [
+        speaker("a3757cce-f073-4e00-bacf-142163833308", "Hall", true, true),
+      ] },
+    ],
+    tts_engines: [
+      { id: "tts.piper", name: "Piper", languages: ["en-US", "ru-RU"], default_language: "en-US", available: true },
+      { id: "tts.other", name: "Other", languages: ["en"], default_language: null, available: true },
+    ],
+    default_tts_engine: "tts.piper",
+    limits: { record_seconds: 28, max_audio_bytes: 2097152, max_message_length: 1000 },
+  };
+  window.calls = [];
+  window.replyVoice = (request) => ({ ok: true, results: request.device_ids.map((device_id) => ({
+    device_id, ok: true, status: "accepted", samples_sent: 800, packets_sent: 5,
+  })) });
+  window.panel = document.createElement("sberhome-automations-view");
+  panel.hass = {
+    language: "en", states: {}, entities: {},
+    async callWS(request) {
+      calls.push(request);
+      switch (request.type) {
+        case "sberhome/voice/status": return voiceStatus;
+        case "sberhome/voice/send_text":
+        case "sberhome/voice/send_audio": return replyVoice(request);
+        case "frontend/get_translations": return { resources: {
+          "component.sberhome.exceptions.voice_tts_unavailable.message": "Speech synthesis failed.",
+        } };
+        default: return {};
+      }
+    },
+  };
+  document.body.append(panel);
+</script>
+</html>

@@ -2,6 +2,7 @@
   "domain": "sberhome",
   "name": "SberHome",
   "after_dependencies": [
+    "tts",
     "zeroconf"
   ],
   "codeowners": [
@@ -25,5 +26,5 @@
     "av>=16.0.1,<20.0.0"
   ],
   "single_config_entry": true,
-  "version": "6.5.0b5"
+  "version": "6.5.0"
 }

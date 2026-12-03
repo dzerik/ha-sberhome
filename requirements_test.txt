@@ -4,3 +4,5 @@ pytest-homeassistant-custom-component>=0.13.316
 ruff>=0.17.6
 av>=16.0.1,<20.0.0
 websockets>=12.0
+mutagen==1.47.0
+ha-ffmpeg==3.2.2

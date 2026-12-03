@@ -21,6 +21,7 @@ from .aiosber.sbercast import CastCertificateError, CastProtocolError
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
+    from .aiosber.sbercast.voice import VoiceCommandResult
     from .coordinator import SberHomeCoordinator
 
 CONF_AUDIO_OUTPUT = "audio_output"
@@ -46,6 +47,7 @@ class AudioSource(Protocol):
 
 class AudioSession(Protocol):
     async def async_speak(self, message: str) -> None: ...
+    async def async_send_voice(self, pcm: bytes) -> VoiceCommandResult: ...
     async def async_probe(self) -> None: ...
     async def async_play(
         self, frames: AsyncIterator[bytes], *, on_progress: Callable[[int], None] | None = None
@@ -533,22 +535,43 @@ class SpeakerAudioManager:
             speech_payload(message)
         except CastProtocolError:
             raise AudioError("speech_invalid_message") from None
+        await self._async_speech(serial, lambda session: session.async_speak(message))
+
+    async def async_send_voice(self, serial: str, pcm: bytes) -> VoiceCommandResult:
+        """Send assistant input, sharing native speech's per-speaker ownership."""
+        from .aiosber.sbercast.voice import validate_pcm
+
+        try:
+            validate_pcm(pcm)
+        except ValueError:
+            raise AudioError("voice_invalid_audio") from None
+        return await self._async_speech(
+            serial, lambda session: session.async_send_voice(pcm), error_code="voice_unavailable"
+        )
+
+    async def _async_speech[T](
+        self,
+        serial: str,
+        operation: Callable[[AudioSession], Awaitable[T]],
+        *,
+        error_code: str = "speech_unavailable",
+    ) -> T:
         if self._closed:
-            raise AudioError("speech_unavailable")
+            raise AudioError(error_code)
         task = asyncio.current_task()
         assert task is not None
         self._speech_tasks.add(task)
         try:
             async with self._speech_locks.setdefault(serial, asyncio.Lock()):
                 if self._closed:
-                    raise AudioError("speech_unavailable")
+                    raise AudioError(error_code)
                 device = await self._device(serial)
                 host = await self.resolver(device)
                 if self._closed:
-                    raise AudioError("speech_unavailable")
+                    raise AudioError(error_code)
                 session = self._new_session(host, device)
                 try:
-                    await session.async_speak(message)
+                    return await operation(session)
                 finally:
                     await session.async_close()
         except AudioError:
@@ -564,7 +587,7 @@ class SpeakerAudioManager:
                 invalidate()
             raise AudioError("audio_auth_required") from None
         except Exception:
-            raise AudioError("speech_unavailable") from None
+            raise AudioError(error_code) from None
         finally:
             self._speech_tasks.discard(task)
 

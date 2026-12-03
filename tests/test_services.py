@@ -56,6 +56,7 @@ SERVICE_DATA: dict[str, dict[str, Any]] = {
     "reload_intents": {},
     "tts_send": {"message": "hi"},
     "ttc_send": {"message": "hi"},
+    "voice_send": {"message": "hi", "device_ids": ["dA"]},
 }
 """Все сервисы уровня интеграции и минимальные корректные данные вызова."""
 
@@ -93,6 +94,7 @@ def _coordinator() -> MagicMock:
     coord.state_cache.device_home_id.side_effect = mapping.get
     coord.tts_service.send = AsyncMock()
     coord.ttc_service.send = AsyncMock()
+    coord.voice_service.async_send_text = AsyncMock(return_value={"ok": True, "results": []})
     coord.async_shutdown = AsyncMock()
     return coord
 

@@ -44,6 +44,19 @@ pytest --no-cov tests/test_light.py
 pytest --no-cov tests/test_light.py::test_turn_on
 ```
 
+Браузерные проверки голосовых команд запускают настоящие компоненты Lit,
+Chromium и тестовый микрофон. Node.js 22:
+
+```bash
+npm install --prefix /tmp/sberhome-browser-tests playwright@1.66.0-alpha-2026-11-18
+/tmp/sberhome-browser-tests/node_modules/.bin/playwright install --with-deps chromium
+PLAYWRIGHT_MODULE=/tmp/sberhome-browser-tests/node_modules/playwright \
+  node --test tests/frontend/voice-panel.test.cjs
+```
+
+Для установленного браузера задайте `CHROMIUM_PATH`; тесты не обращаются к
+реальным колонкам. Тот же набор выполняется в CI перед выпуском.
+
 Полный прогон падает, если покрытие ниже `fail_under` из
 `[tool.coverage.report]` в `pyproject.toml`. Порог только поднимаем —
 когда покрытие выросло, подними его в том же PR.

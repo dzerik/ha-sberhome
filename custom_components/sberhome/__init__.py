@@ -204,6 +204,17 @@ SURROGATE_SEND_SCHEMA = vol.Schema(
 )
 """Схема `sberhome.tts_send` и `sberhome.ttc_send`."""
 
+VOICE_SEND_SCHEMA = vol.Schema(
+    {
+        **CONFIG_ENTRY_FIELD,
+        vol.Required("message"): vol.All(str, vol.Length(min=1, max=4000)),
+        vol.Required("device_ids"): vol.All([str], vol.Length(min=1, max=10)),
+        vol.Optional("tts_entity_id"): str,
+        vol.Optional("language"): str,
+        vol.Optional("tts_options"): dict,
+    }
+)
+
 _PANEL_URL_PATH = "sberhome"
 _PANEL_STATIC_PATH = "/sberhome_panel"
 
@@ -1009,6 +1020,24 @@ def _async_register_services(hass: HomeAssistant) -> None:
             schema=SURROGATE_SEND_SCHEMA,
             supports_response=SupportsResponse.OPTIONAL,
         )
+
+    async def _voice_send(call: ServiceCall) -> dict[str, Any]:
+        coord = _async_get_service_entry(hass, call).runtime_data
+        return await coord.voice_service.async_send_text(
+            call.data["device_ids"],
+            call.data["message"],
+            tts_entity_id=call.data.get("tts_entity_id"),
+            language=call.data.get("language"),
+            tts_options=call.data.get("tts_options"),
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        "voice_send",
+        _voice_send,
+        schema=VOICE_SEND_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: SberHomeConfigEntry) -> None:

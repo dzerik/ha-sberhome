@@ -218,6 +218,36 @@
           "description": "Kanal raqami."
         }
       }
+    },
+    "voice_send": {
+      "name": "Ovozli buyruq yuborish",
+      "description": "Matnni tanlangan Home Assistant TTS orqali ovozga aylantirish va karnay yordamchisiga yuborish.",
+      "fields": {
+        "message": {
+          "name": "Buyruq",
+          "description": "Sintez qilinib buyruq sifatida yuboriladigan matn yoki Jinja shabloni."
+        },
+        "device_ids": {
+          "name": "Karnaylar",
+          "description": "«Ovozli buyruqlar» bo‘limidan aniq tanlangan Sber karnay identifikatorlari."
+        },
+        "tts_entity_id": {
+          "name": "TTS dvigateli",
+          "description": "Sozlangan Home Assistant TTS obyekti. Ko‘rsatilmasa, standart dvigatel ishlatiladi."
+        },
+        "language": {
+          "name": "Til",
+          "description": "Tanlangan TTS dvigateli qo‘llaydigan sintez tili."
+        },
+        "tts_options": {
+          "name": "TTS parametrlari",
+          "description": "Tanlangan TTS dvigateli qo‘llaydigan parametrlar, masalan ovoz."
+        },
+        "config_entry_id": {
+          "name": "Integratsiya yozuvi",
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+        }
+      }
     }
   },
   "issues": {
@@ -623,6 +653,24 @@
     },
     "speech_unavailable": {
       "message": "Ovoz chiqarish mavjud emas. Sber ID avtorizatsiyasi, karnay va mahalliy tarmoqni tekshiring."
+    },
+    "voice_invalid_audio": {
+      "message": "Audioni o‘qib bo‘lmadi. 28 soniyagacha yozuv va 2 MiBgacha fayldan foydalaning."
+    },
+    "voice_invalid_target": {
+      "message": "Tanlangan uydagi bittadan o‘ntagacha mavjud karnayni tanlang."
+    },
+    "voice_invalid_message": {
+      "message": "1000 belgigacha buyruq kiriting va shablonni tekshiring."
+    },
+    "voice_tts_unavailable": {
+      "message": "Home Assistant TTS audiosini olib bo‘lmadi. Dvigatel, til va sozlamalarni tekshiring."
+    },
+    "voice_unavailable": {
+      "message": "Ovozli buyruqni yuborib bo‘lmadi. Mahalliy tarmoqdagi karnay va Sber ID avtorizatsiyasini tekshiring."
+    },
+    "voice_timeout": {
+      "message": "Buyruqni yuborish vaqti tugadi. Qayta urinishdan oldin karnay uni bajarganini tekshiring."
     }
   }
 }

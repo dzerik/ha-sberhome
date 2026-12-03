@@ -1,0 +1,390 @@
+const assert = require("node:assert/strict");
+const { createReadStream } = require("node:fs");
+const { stat } = require("node:fs/promises");
+const { createServer } = require("node:http");
+const { join, resolve, extname } = require("node:path");
+const { after, before, test } = require("node:test");
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+
+const ROOT = resolve(__dirname, "../..");
+const KITCHEN = "32f749fe-d153-4918-b1ef-22802f8c67a7";
+const BEDROOM = "2e479bc5-317d-4500-9db4-328f5f5189e8";
+let server;
+let browser;
+let url;
+
+before(async () => {
+  server = createServer(async (req, res) => {
+    const path = new URL(req.url, "http://localhost").pathname;
+    const file = join(ROOT, path);
+    if (!path.startsWith("/custom_components/sberhome/www/") && path !== "/tests/frontend/voice-fixture.html") {
+      res.writeHead(404).end();
+      return;
+    }
+    try {
+      if (!(await stat(file)).isFile()) throw new Error("Not a file");
+      res.setHeader("Content-Type", extname(file) === ".js" ? "text/javascript" : "text/html");
+      createReadStream(file).pipe(res);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  url = `http://127.0.0.1:${server.address().port}/tests/frontend/voice-fixture.html`;
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+  });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+async function openPanel(t, options = {}) {
+  const page = await browser.newPage({ permissions: ["microphone"], ...options });
+  t.after(() => page.close());
+  page.setDefaultTimeout(2000);
+  await page.goto(url);
+  await page.locator("sberhome-automations-view").waitFor();
+  return page;
+}
+
+const chip = (page, name = "Voice commands") => page.getByRole("button", { name, exact: true });
+const chooseHome = (page, id = "home-one") => page.getByRole("combobox", { name: "Home", exact: true }).selectOption(id);
+const chooseKitchen = (page) => page.getByRole("checkbox", { name: "Kitchen" }).check();
+const send = (page) => page.getByRole("button", { name: "Send command", exact: true });
+const audios = (page) => page.locator("sberhome-voice-view audio");
+const sends = (page) => page.evaluate(() => calls.filter(({ type }) => /^sberhome\/voice\/send_/.test(type)));
+const callsOf = (page, name) => page.evaluate((type) => calls.filter((entry) => entry.type === type).length, name);
+
+async function openVoice(page) {
+  await chip(page).click();
+  await page.getByRole("combobox", { name: "Home", exact: true }).waitFor();
+}
+
+async function audioMode(page) {
+  await page.getByRole("button", { name: "Audio", exact: true }).click();
+}
+
+async function traceCapture(page, hold = false) {
+  await page.evaluate((hold) => {
+    window.getRealUserMedia ??= navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.capture = { calls: 0, streams: [] };
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      capture.calls++;
+      if (hold) await new Promise((resolve) => { capture.release = resolve; });
+      const stream = await getRealUserMedia(constraints);
+      capture.streams.push(stream);
+      return stream;
+    };
+  }, hold);
+}
+
+const record = (page) => page.getByRole("button", { name: "Start recording", exact: true });
+const stop = (page) => page.getByRole("button", { name: "Stop recording", exact: true });
+
+async function assertTrackStopped(page) {
+  await page.waitForFunction(() => capture.streams.length && capture.streams.every((stream) =>
+    stream.getTracks().every((track) => track.readyState === "ended")));
+}
+
+async function recordSomeAudio(page) {
+  await record(page).click();
+  await stop(page).waitFor();
+  await page.waitForFunction(() => capture.streams[0].getAudioTracks()[0].readyState === "live");
+  // The fake microphone still uses Chromium's real, asynchronously sampled audio pipeline.
+  await new Promise((resolve) => setTimeout(resolve, 220));
+}
+
+async function assertRevoked(page, url) {
+  assert.equal(await page.evaluate(async (url) => {
+    try { await fetch(url); return false; } catch { return true; }
+  }, url), true);
+}
+
+test("voice chip opens the actual view and coexists with TTS/TTC", async (t) => {
+  const page = await openPanel(t);
+  await openVoice(page);
+  assert.equal(await chip(page).getAttribute("aria-pressed"), "true");
+  assert.equal(await callsOf(page, "sberhome/voice/status"), 1);
+  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  assert.equal(await page.locator("sberhome-voice-view").count(), 0);
+  assert.equal(await page.locator("sberhome-tts-view").count(), 1);
+  await page.locator("button.chip").filter({ hasText: /^🎙 Command$/ }).click();
+  assert.equal(await page.locator("sberhome-ttc-view").count(), 1);
+});
+
+test("target choices are explicit, unavailable speakers disabled and home changes clear selection", async (t) => {
+  const page = await openPanel(t);
+  await page.evaluate(() => { voiceStatus.homes[0].speakers[0].online = null; });
+  await openVoice(page);
+  await chooseHome(page);
+  assert.equal(await page.getByRole("checkbox", { name: /Garage/ }).isDisabled(), true);
+  await page.getByRole("textbox", { name: "Command text" }).fill("Turn on the light");
+  assert.equal(await send(page).isDisabled(), true);
+  await chooseKitchen(page);
+  assert.equal(await send(page).isEnabled(), true);
+  await chooseHome(page, "home-two");
+  assert.equal(await page.getByRole("checkbox", { name: "Hall" }).isChecked(), false);
+  assert.equal(await send(page).isDisabled(), true);
+  await chooseHome(page);
+  assert.equal(await page.getByRole("checkbox", { name: "Kitchen" }).isChecked(), false);
+  assert.equal((await sends(page)).length, 0);
+});
+
+test("text mode sends engine, language and raw device IDs and renders a safely quoted automation", async (t) => {
+  const page = await openPanel(t);
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await page.getByRole("checkbox", { name: "Bedroom" }).check();
+  const message = 'Поставь "таймер": 2 минуты\nспасибо';
+  await page.getByRole("textbox", { name: "Command text" }).fill(message);
+  assert.equal(await page.getByRole("combobox", { name: "TTS engine", exact: true }).inputValue(), "tts.piper");
+  assert.equal(await page.getByRole("combobox", { name: "Language", exact: true }).inputValue(), "en-US");
+  await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("ru-RU");
+  await page.getByText("Automation example", { exact: true }).click();
+  const yaml = await page.locator("sberhome-voice-view pre").innerText();
+  assert.match(yaml, /- action: sberhome\.voice_send/);
+  assert.doesNotMatch(yaml, /home_id:/);
+  assert.match(yaml, /device_ids:\s*\n\s*- "32f749fe-d153-4918-b1ef-22802f8c67a7"\s*\n\s*- "2e479bc5-317d-4500-9db4-328f5f5189e8"/);
+  assert.match(yaml, /message: "Поставь \\"таймер\\": 2 минуты\\nспасибо"/);
+  assert.match(yaml, /language: "ru-RU"/);
+  await send(page).click();
+  assert.deepEqual(await sends(page), [{ type: "sberhome/voice/send_text", home_id: "home-one",
+    device_ids: [KITCHEN, BEDROOM], message, tts_entity_id: "tts.piper", language: "ru-RU" }]);
+  await page.getByText("Voice command delivered", { exact: true }).waitFor();
+});
+
+test("stopping a real browser recording releases its track and requires explicit send", async (t) => {
+  const page = await openPanel(t);
+  await traceCapture(page);
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await audioMode(page);
+  assert.equal(await page.evaluate(() => capture.calls), 0);
+  await recordSomeAudio(page);
+  await stop(page).click();
+  await audios(page).waitFor();
+  await assertTrackStopped(page);
+  assert.deepEqual(await sends(page), []);
+  const preview = await audios(page).getAttribute("src");
+  if (process.env.VOICE_SCREENSHOTS) await page.screenshot({ path: join(process.env.VOICE_SCREENSHOTS, "voice-audio.png"), fullPage: true });
+  await send(page).click();
+  await page.getByText("Voice command delivered", { exact: true }).waitFor();
+  const [request] = await sends(page);
+  assert.equal(request.type, "sberhome/voice/send_audio");
+  assert.equal(request.home_id, "home-one");
+  assert.deepEqual(request.device_ids, [KITCHEN]);
+  assert.match(request.mime_type, /^audio\/webm\b/);
+  const bytes = Buffer.from(request.audio_base64, "base64");
+  assert.ok(bytes.length > 4 && bytes.length <= 2097152);
+  assert.equal(bytes.subarray(0, 4).toString("hex"), "1a45dfa3");
+  assert.equal(await audios(page).count(), 0);
+  await assertRevoked(page, preview);
+});
+
+test("leaving the tab closes active and late microphone streams without sending", async (t) => {
+  const page = await openPanel(t);
+  await traceCapture(page, true);
+  await openVoice(page);
+  await audioMode(page);
+  await record(page).click();
+  await page.waitForFunction(() => !!capture.release);
+  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await page.evaluate(() => capture.release());
+  await assertTrackStopped(page);
+  assert.deepEqual(await sends(page), []);
+  await traceCapture(page);
+  await openVoice(page);
+  await audioMode(page);
+  await recordSomeAudio(page);
+  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await assertTrackStopped(page);
+  assert.deepEqual(await sends(page), []);
+});
+
+test("denied microphone permission gives local guidance and still accepts audio uploads", async (t) => {
+  const page = await openPanel(t);
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("sensitive", "NotAllowedError"); };
+    voiceStatus.tts_engines = [];
+    voiceStatus.default_tts_engine = null;
+  });
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await page.getByText("Set up a Home Assistant TTS engine to send text commands.").waitFor();
+  assert.equal(await send(page).isDisabled(), true);
+  await audioMode(page);
+  await record(page).click();
+  await page.getByRole("alert").filter({ hasText: /microphone permission/i }).waitFor();
+  assert.equal(await page.getByText("sensitive").count(), 0);
+  await page.getByLabel("Upload audio").setInputFiles({ name: "command.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFFtest") });
+  await audios(page).waitFor();
+  assert.equal(await send(page).isEnabled(), true);
+  assert.deepEqual(await sends(page), []);
+  const preview = await audios(page).getAttribute("src");
+  await page.getByRole("button", { name: "Clear audio" }).click();
+  assert.equal(await audios(page).count(), 0);
+  assert.equal(await send(page).isDisabled(), true);
+  await assertRevoked(page, preview);
+});
+
+test("recording stops at 28 seconds and keeps audio local", async (t) => {
+  const page = await openPanel(t);
+  await page.clock.install();
+  await traceCapture(page);
+  await openVoice(page);
+  await audioMode(page);
+  await recordSomeAudio(page);
+  await page.clock.fastForward(28000);
+  await audios(page).waitFor();
+  await assertTrackStopped(page);
+  assert.deepEqual(await sends(page), []);
+});
+
+test("oversized uploads stay local and the microphone has a secure-context fallback", async (t) => {
+  const page = await openPanel(t);
+  await page.evaluate(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await audioMode(page);
+  assert.equal(await record(page).isDisabled(), true);
+  await page.getByText(/HTTPS or localhost/).waitFor();
+  await page.getByLabel("Upload audio").setInputFiles({ name: "big.wav", mimeType: "audio/wav", buffer: Buffer.alloc(2097153) });
+  await page.getByRole("alert").filter({ hasText: /2 MiB/ }).waitFor();
+  assert.equal(await audios(page).count(), 0);
+  assert.equal(await send(page).isDisabled(), true);
+  assert.deepEqual(await sends(page), []);
+});
+
+test("unknown backend errors never leak server text and recognized errors are translated", async (t) => {
+  const page = await openPanel(t);
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await page.getByRole("textbox", { name: "Command text" }).fill("Tell me the time");
+  await page.evaluate(() => { window.replyVoice = () => { throw { message: "internal traceback" }; }; });
+  await send(page).click();
+  await page.getByRole("alert").filter({ hasText: "Could not send the voice command" }).waitFor();
+  assert.equal(await page.getByText("internal traceback").count(), 0);
+  await page.evaluate(() => { window.replyVoice = () => { throw {
+    translation_domain: "sberhome", translation_key: "voice_tts_unavailable", message: "internal traceback",
+  }; }; });
+  await send(page).click();
+  await page.getByRole("alert").filter({ hasText: "Speech synthesis failed." }).waitFor();
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1200, height: 900 }]) {
+  test(`keyboard controls and responsive layout at ${viewport.width}px`, async (t) => {
+    const page = await openPanel(t, { viewport });
+    await chip(page).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("combobox", { name: "Home", exact: true }).waitFor();
+    await page.keyboard.press("Tab");
+    const select = page.getByRole("combobox", { name: "Home", exact: true });
+    assert.equal(await select.evaluate((element) => element.matches(":focus-visible")), true);
+    assert.notEqual(await select.evaluate((element) => getComputedStyle(element).outlineStyle), "none");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    assert.equal(await page.getByRole("checkbox", { name: "Kitchen" }).isChecked(), true);
+    await page.getByRole("textbox", { name: "Command text" }).fill("Turn on the light in the kitchen");
+    assert.equal(await send(page).isEnabled(), true);
+    const overflows = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    assert.equal(overflows, false);
+    if (process.env.VOICE_SCREENSHOTS) await page.screenshot({ path: join(process.env.VOICE_SCREENSHOTS, `voice-${viewport.width}.png`), fullPage: true });
+  });
+}
+
+test("partial delivery names the failed speaker and keeps its audio available for explicit retry", async (t) => {
+  const page = await openPanel(t);
+  await page.evaluate(() => { window.replyVoice = ({ device_ids: [first, second] }) => ({ ok: false, results: [
+    { device_id: first, ok: true, status: "accepted", samples_sent: 800, packets_sent: 5 },
+    { device_id: second, ok: false, error: "voice_timeout" },
+  ] }); });
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await page.getByRole("checkbox", { name: "Bedroom" }).check();
+  await audioMode(page);
+  await page.getByLabel("Upload audio").setInputFiles({ name: "command.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFFtest") });
+  await audios(page).waitFor();
+  await send(page).click();
+  await page.getByRole("alert").filter({ hasText: /Bedroom.*timed out/ }).waitFor();
+  await page.getByText("Voice command delivered to 1 of 2 speakers", { exact: true }).waitFor();
+  assert.equal(await audios(page).count(), 1);
+  assert.deepEqual(await sends(page), [{ type: "sberhome/voice/send_audio", home_id: "home-one",
+    device_ids: [KITCHEN, BEDROOM], mime_type: "audio/wav", audio_base64: "UklGRnRlc3Q=" }]);
+});
+
+test("replacing audio and leaving the tab release the corresponding local previews", async (t) => {
+  const page = await openPanel(t);
+  await openVoice(page);
+  await audioMode(page);
+  const upload = page.getByLabel("Upload audio");
+  await upload.setInputFiles({ name: "command.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFFtest") });
+  const firstUrl = await audios(page).getAttribute("src");
+  await upload.setInputFiles({ name: "next.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFFnext") });
+  const secondUrl = await audios(page).getAttribute("src");
+  assert.notEqual(firstUrl, secondUrl);
+  await assertRevoked(page, firstUrl);
+  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await assertRevoked(page, secondUrl);
+  assert.deepEqual(await sends(page), []);
+});
+
+test("device selection enforces the limit reported by Home Assistant", async (t) => {
+  const page = await openPanel(t);
+  await page.evaluate(() => { voiceStatus.limits.max_targets = 1; });
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await page.getByText("Limit of 1 per command.").waitFor();
+  const bedroom = page.getByRole("checkbox", { name: "Bedroom" });
+  assert.equal(await bedroom.isDisabled(), true);
+  await page.getByRole("checkbox", { name: "Kitchen" }).uncheck();
+  assert.equal(await bedroom.isEnabled(), true);
+});
+
+test("recorder discards a take and releases the microphone if recorded bytes exceed the limit", async (t) => {
+  const page = await openPanel(t);
+  await traceCapture(page);
+  await page.evaluate(() => { voiceStatus.limits.max_audio_bytes = 512; });
+  await openVoice(page);
+  await audioMode(page);
+  await record(page).click();
+  await page.getByRole("alert").filter({ hasText: /Audio exceeds/ }).waitFor();
+  await assertTrackStopped(page);
+  assert.equal(await audios(page).count(), 0);
+  assert.deepEqual(await sends(page), []);
+});
+
+test("an engine without a default language can decide the language in Home Assistant", async (t) => {
+  const page = await openPanel(t);
+  await openVoice(page);
+  await chooseHome(page);
+  await chooseKitchen(page);
+  await page.getByRole("combobox", { name: "TTS engine", exact: true }).selectOption("tts.other");
+  assert.equal(await page.getByRole("combobox", { name: "Language", exact: true }).inputValue(), "");
+  await page.getByRole("textbox", { name: "Command text" }).fill("Tell me the time");
+  await send(page).click();
+  assert.deepEqual(await sends(page), [{ type: "sberhome/voice/send_text", home_id: "home-one",
+    device_ids: [KITCHEN], message: "Tell me the time", tts_entity_id: "tts.other" }]);
+});
+
+test("the localized upload button opens the audio file chooser", async (t) => {
+  const page = await openPanel(t);
+  await openVoice(page);
+  await audioMode(page);
+  const [picker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Upload audio", exact: true }).click(),
+  ]);
+  assert.equal(await picker.element().getAttribute("accept"), "audio/*");
+});
