@@ -148,3 +148,96 @@ async def test_inactive_entry_does_not_borrow_its_socket():
     hass.config_entries.async_entries.return_value[0].state = ConfigEntryState.NOT_LOADED
     async with async_voice_transport_lease(hass, "192.168.1.61", "serial"):
         pass
+
+
+@pytest.mark.parametrize("voice", [False, True])
+async def test_shared_socket_is_preferred_and_logical_close_keeps_parent(voice):
+    from custom_components.sberhome.voice_coexistence import async_speech_transport
+
+    events = []
+    channel = object()
+
+    @asynccontextmanager
+    async def shared():
+        events.append("open")
+        try:
+            yield channel
+        finally:
+            events.append("close")
+
+    @asynccontextmanager
+    async def lease():
+        pytest.fail("must not release a socket supporting shared routing")
+        yield
+
+    controller = SimpleNamespace(async_cast_channel=shared, async_transport_lease=lease)
+    async with async_speech_transport(
+        home(controller), "192.168.1.61", "serial", borrow_transport=voice
+    ) as factory:
+        assert await factory("192.168.1.61", None) is channel
+        with pytest.raises(RuntimeError):
+            await factory("192.168.1.61", None)
+    assert events == ["open", "close"]
+
+
+async def test_direct_without_sboom_and_legacy_voice_lease():
+    from custom_components.sberhome.voice_coexistence import async_speech_transport
+
+    events = []
+
+    @asynccontextmanager
+    async def lease():
+        events.append("pause")
+        try:
+            yield
+        finally:
+            events.append("resume")
+
+    controller = SimpleNamespace(async_transport_lease=lease)
+    async with async_speech_transport(home(), "192.168.1.61", "serial") as factory:
+        assert factory is None
+    async with async_speech_transport(home(controller), "192.168.1.61", "serial") as factory:
+        assert factory is None
+        assert not events
+    async with async_speech_transport(
+        home(controller), "192.168.1.61", "serial", borrow_transport=True
+    ) as factory:
+        assert factory is None
+        assert events == ["pause"]
+    assert events == ["pause", "resume"]
+
+
+async def test_shared_acquisition_failure_never_falls_back_to_direct():
+    from custom_components.sberhome.voice_coexistence import async_speech_transport
+
+    @asynccontextmanager
+    async def shared():
+        raise ConnectionError("private details")
+        yield
+
+    controller = SimpleNamespace(async_cast_channel=shared)
+    with pytest.raises(ConnectionError):
+        async with async_speech_transport(home(controller), "192.168.1.61", "serial"):
+            pytest.fail("must not select a second path after a channel fails")
+
+
+async def test_multiple_matching_controllers_are_busy():
+    from custom_components.sberhome.voice_coexistence import async_speech_transport
+
+    controller = SimpleNamespace(async_cast_channel=lambda: None)
+    with pytest.raises(AudioError, match="voice_transport_busy"):
+        async with async_speech_transport(home(controller, controller), "192.168.1.61", "serial"):
+            pytest.fail("ambiguous ownership")
+
+
+async def test_native_tts_keeps_direct_compatibility_with_pre_lease_sboom():
+    from custom_components.sberhome.voice_coexistence import async_speech_transport
+
+    controller = SimpleNamespace(client=SimpleNamespace(host="192.168.1.61"))
+    async with async_speech_transport(home(controller), "192.168.1.61", "serial") as factory:
+        assert factory is None
+    with pytest.raises(AudioError, match="voice_update_required"):
+        async with async_speech_transport(
+            home(controller), "192.168.1.61", "serial", borrow_transport=True
+        ):
+            pytest.fail("voice needs lease or shared channel")
