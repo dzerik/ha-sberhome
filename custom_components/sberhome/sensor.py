@@ -47,6 +47,9 @@ async def async_setup_entry(
             continue
         entities.append(SberHubSubdeviceCount(coordinator, device_id))
     async_add_entities(entities)
+    from .audio_entities import async_setup_audio_entities
+
+    async_setup_audio_entities(entry, Platform.SENSOR, async_add_entities)
 
 
 class SberSbermapSensor(SberBaseEntity, SensorEntity):

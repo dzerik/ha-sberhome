@@ -155,7 +155,7 @@
     },
     "tts_send": {
       "name": "Speak text (TTS)",
-      "description": "Speak the message on Sber speakers via the TTS surrogate scenario. Unlike notify.send_message, device_ids is a regular field here. By default all speakers in all homes are used.",
+      "description": "Send text directly to Sber speakers over the local network using their built-in speech synthesis. Requires Sber ID authorization and LAN access; no scenario is created. Maximum 1000 characters. By default all speakers in all homes are used.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -216,6 +216,36 @@
         "channel": {
           "name": "Channel",
           "description": "Channel number."
+        }
+      }
+    },
+    "voice_send": {
+      "name": "Send a voice command",
+      "description": "Synthesize text with the selected Home Assistant TTS engine and send it to the speaker assistant.",
+      "fields": {
+        "message": {
+          "name": "Command",
+          "description": "Text or Jinja template to synthesize and send as a command."
+        },
+        "device_ids": {
+          "name": "Speakers",
+          "description": "Explicit Sber speaker identifiers from the Voice commands panel."
+        },
+        "tts_entity_id": {
+          "name": "TTS engine",
+          "description": "Configured Home Assistant TTS entity; omitted uses the default engine."
+        },
+        "language": {
+          "name": "Language",
+          "description": "Synthesis language supported by the selected TTS engine."
+        },
+        "tts_options": {
+          "name": "TTS options",
+          "description": "Options supported by the selected TTS engine, such as a voice."
+        },
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
         }
       }
     }
@@ -295,6 +325,9 @@
       },
       "at_home": {
         "name": "At home ({name})"
+      },
+      "audio_output_enabled": {
+        "name": "Enable HA audio output"
       }
     },
     "select": {
@@ -395,6 +428,9 @@
       },
       "scenario_cancel": {
         "name": "Cancel {name}"
+      },
+      "audio_test": {
+        "name": "Test sound"
       }
     },
     "event": {
@@ -488,6 +524,21 @@
       },
       "call_status": {
         "name": "Call status"
+      },
+      "audio_status": {
+        "name": "Audio output status",
+        "state": {
+          "disabled": "Off",
+          "idle": "Ready",
+          "buffering": "Preparing audio",
+          "playing": "Playing",
+          "error": "Error"
+        }
+      }
+    },
+    "media_player": {
+      "audio_output": {
+        "name": "HA audio output"
       }
     }
   },
@@ -569,6 +620,66 @@
     },
     "scenario_trigger_required": {
       "message": "Add a phrase or trigger. To pause the scenario, turn off automatic triggering."
+    },
+    "audio_disabled": {
+      "message": "Audio output is off. Enable it before playing audio."
+    },
+    "audio_auth_required": {
+      "message": "Sign in with Sber ID to use audio output."
+    },
+    "audio_unavailable": {
+      "message": "The speaker is unavailable on the local network. Check its connection and try again."
+    },
+    "audio_unsupported_model": {
+      "message": "Audio output is not available for this speaker model."
+    },
+    "audio_codec_unavailable": {
+      "message": "Audio processing is unavailable. Check the SberHome integration log."
+    },
+    "audio_certificate_mismatch": {
+      "message": "The speaker identity could not be verified. Reload the integration and try again."
+    },
+    "audio_invalid_source": {
+      "message": "This audio source is not supported. Choose another audio file or stream."
+    },
+    "audio_playback_failed": {
+      "message": "Could not play audio on the speaker. Check its connection and try again."
+    },
+    "speech_invalid_message": {
+      "message": "Enter a non-empty message of at most 1000 characters."
+    },
+    "speech_invalid_target": {
+      "message": "Select Sber speakers from the chosen home with an available serial number."
+    },
+    "speech_unavailable": {
+      "message": "Native speech is unavailable. Check Sber ID authorization, the speaker and the local network."
+    },
+    "voice_invalid_audio": {
+      "message": "Unable to decode audio. Use a recording up to 28 seconds and a file up to 2 MiB."
+    },
+    "voice_invalid_target": {
+      "message": "Select one to ten available speakers in the selected home."
+    },
+    "voice_invalid_message": {
+      "message": "Enter a command up to 1000 characters and check its template."
+    },
+    "voice_tts_unavailable": {
+      "message": "Unable to obtain Home Assistant TTS audio. Check the engine, language and options."
+    },
+    "voice_unavailable": {
+      "message": "Unable to send the voice command. Check the speaker on the local network and Sber ID authorization."
+    },
+    "voice_timeout": {
+      "message": "Voice command timed out. Check whether the speaker acted before trying again."
+    },
+    "voice_update_required": {
+      "message": "Update SBoom: the installed version cannot yield the local connection for SberHome voice commands."
+    },
+    "voice_busy": {
+      "message": "Stop this speaker’s HA audio output before sending a voice command."
+    },
+    "voice_transport_busy": {
+      "message": "The speaker’s local connection is busy or restarting. Try again after the current operation finishes."
     }
   }
 }

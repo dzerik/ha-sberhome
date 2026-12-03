@@ -46,6 +46,9 @@ async def async_setup_entry(
             if ent.platform is Platform.BUTTON:
                 entities.append(SberSbermapButton(coordinator, device_id, ent))
     async_add_entities(entities)
+    from .audio_entities import async_setup_audio_entities
+
+    async_setup_audio_entities(entry, Platform.BUTTON, async_add_entities)
     known: set[str] = set()
 
     @callback

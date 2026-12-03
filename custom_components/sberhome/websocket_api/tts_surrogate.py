@@ -46,74 +46,32 @@ async def ws_status_tts_surrogate(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Per-home состояние surrogate + список колонок.
-
-    Authoritative discovery: дёргаем ``scenarios.list()`` и матчим по marker'у.
-    Кеш ``coord.tts_surrogates`` подсинхронизировывается с результатом —
-    если юзер вручную удалил surrogate в приложении «Салют!», UI больше
-    не покажет «✓ создан» по stale-кешу.
-
-    Fallback: если ``scenarios.list()`` упал (network), используем кеш —
-    UI получает потенциально stale state, но не падает.
-    """
+    """Keep the panel endpoint, reporting native TTS without scenario discovery."""
     coord = get_coordinator(hass)
     if coord is None:
         connection.send_result(msg["id"], {"homes": []})
         return
-
     from ..sbermap import resolve_device_category
-    from ..tts_surrogate.marker import match_surrogate
     from ..tts_surrogate.service import SBER_SPEAKER_CATEGORY
-
-    # Authoritative list — корректирует stale cache. Best-effort fallback на
-    # кеш при ошибке list'а: лучше показать stale state чем падать.
-    scenarios: list[Any] = []
-    cache_fallback = False
-    try:
-        scenarios = await coord.client.scenarios.list()
-    except Exception:
-        _LOGGER.warning(
-            "scenarios.list() failed in status endpoint — falling back to cache",
-            exc_info=True,
-        )
-        cache_fallback = True
 
     cache = coord.state_cache
     devices = cache.get_all_devices()
-    homes_payload = []
-    # У домов из кэша id всегда непустой — без id StateCache их не хранит.
-    for home in cache.get_homes():
-        speakers = [
-            _serialize_speaker(dto, device_id)
-            for device_id, dto in devices.items()
-            if cache.device_home_id(device_id) == home.id
-            and resolve_device_category(dto) == SBER_SPEAKER_CATEGORY
-        ]
-
-        # Resolve scenario_id authoritatively (или из кеша при fallback'е).
-        sc_id: str | None
-        if cache_fallback:
-            sc_id = coord.tts_surrogates.get(home.id)
-        else:
-            sc_id = next(
-                (s.id for s in scenarios if match_surrogate(s, home.id) and s.id),
-                None,
-            )
-            # Sync cache с authoritative результатом.
-            if sc_id:
-                coord.tts_surrogates[home.id] = sc_id
-            else:
-                coord.tts_surrogates.pop(home.id, None)
-
-        homes_payload.append(
-            {
-                "home_id": home.id,
-                "name": home.name or "",
-                "scenario_id": sc_id,
-                "speakers": speakers,
-            }
-        )
-    connection.send_result(msg["id"], {"homes": homes_payload})
+    homes_payload = [
+        {
+            "home_id": home.id,
+            "name": home.name or "",
+            "scenario_id": None,
+            "mode": "native",
+            "speakers": [
+                _serialize_speaker(dto, uid)
+                for uid, dto in devices.items()
+                if cache.device_home_id(uid) == home.id
+                and resolve_device_category(dto) == SBER_SPEAKER_CATEGORY
+            ],
+        }
+        for home in cache.get_homes()
+    ]
+    connection.send_result(msg["id"], {"homes": homes_payload, "mode": "native"})
 
 
 @websocket_api.websocket_command(
@@ -128,7 +86,7 @@ async def ws_ensure_tts_surrogate(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Создать (или найти) surrogate-сценарий для указанного дома."""
+    """Legacy panel compatibility: validate targets without creating a scenario."""
     coord = get_coordinator(hass)
     if coord is None:
         connection.send_result(msg["id"], {"ok": False, "error": "integration not loaded"})
@@ -141,7 +99,7 @@ async def ws_ensure_tts_surrogate(
             msg["id"], {"ok": False, "error": await async_error_message(hass, err)}
         )
         return
-    connection.send_result(msg["id"], {"ok": True, "scenario_id": sc_id})
+    connection.send_result(msg["id"], {"ok": True, "scenario_id": sc_id, "mode": "native"})
 
 
 @websocket_api.websocket_command(
@@ -158,7 +116,7 @@ async def ws_test_tts_surrogate(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Тестовая озвучка: PUT scenario + POST /run + latency measurement."""
+    """Native speech; latency measures acknowledgement, not speech completion."""
     coord = get_coordinator(hass)
     if coord is None:
         connection.send_result(msg["id"], {"ok": False, "error": "integration not loaded"})

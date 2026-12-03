@@ -244,3 +244,7 @@ class TestAsyncSetupEntry:
             call.args[0] for call in platform.async_register_entity_service.call_args_list
         }
         assert registered == {"send_custom_key", "send_direction", "play_channel"}
+        assert all(
+            call.kwargs["required_features"] == [MediaPlayerEntityFeature.SELECT_SOURCE]
+            for call in platform.async_register_entity_service.call_args_list
+        )

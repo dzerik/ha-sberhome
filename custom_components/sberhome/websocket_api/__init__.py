@@ -24,6 +24,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
+from .audio import ws_audio_configure, ws_audio_status, ws_audio_test
 from .commands import ws_clear_commands, ws_commands, ws_subscribe_commands
 from .devices import (
     ws_device_detail,
@@ -93,10 +94,17 @@ from .validation import (
     ws_subscribe_validation_issues,
     ws_validation_issues,
 )
+from .voice import ws_voice_send_audio, ws_voice_send_text, ws_voice_status
 
 _LOGGER = logging.getLogger(__name__)
 
 _COMMANDS = (
+    ws_voice_status,
+    ws_voice_send_text,
+    ws_voice_send_audio,
+    ws_audio_status,
+    ws_audio_configure,
+    ws_audio_test,
     ws_get_status,
     ws_get_devices,
     ws_device_detail,

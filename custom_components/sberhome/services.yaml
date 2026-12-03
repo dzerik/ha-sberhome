@@ -41,6 +41,8 @@ send_custom_key:
     entity:
       integration: sberhome
       domain: media_player
+      supported_features:
+        - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
   fields:
     key:
       required: true
@@ -56,6 +58,8 @@ send_direction:
     entity:
       integration: sberhome
       domain: media_player
+      supported_features:
+        - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
   fields:
     direction:
       required: true
@@ -72,6 +76,8 @@ play_channel:
     entity:
       integration: sberhome
       domain: media_player
+      supported_features:
+        - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
   fields:
     channel:
       required: true
@@ -109,6 +115,35 @@ ttc_send:
       selector:
         text:
     device_ids:
+      required: false
+      selector:
+        object:
+
+voice_send:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: sberhome
+    message:
+      required: true
+      selector:
+        text:
+    device_ids:
+      required: true
+      selector:
+        object:
+    tts_entity_id:
+      required: false
+      selector:
+        entity:
+          domain: tts
+    language:
+      required: false
+      selector:
+        text:
+    tts_options:
       required: false
       selector:
         object:

@@ -2,8 +2,8 @@ import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 
 /**
- * 🧪 EXPERIMENTAL — TTS surrogate UI tab.
- * Третий segment в Automations panel. Статус surrogate-сценариев per home,
+ * Native TTS through the established panel endpoints.
+ * Третий segment в Automations panel. Выбор дома и колонок,
  * тестовая озвучка с latency feedback, автогенерированный YAML snippet.
  */
 export class SberhomeTtsView extends LitElement {
@@ -190,23 +190,6 @@ export class SberhomeTtsView extends LitElement {
     );
   }
 
-  async _ensureSurrogate(homeId) {
-    try {
-      const r = await this.hass.callWS({
-        type: "sberhome/tts_surrogate/ensure",
-        home_id: homeId,
-      });
-      if (r && r.ok === false) {
-        console.error("TTS surrogate ensure rejected", r);
-        this._toastError("Не удалось создать surrogate: " + (r.error || "unknown error"));
-        return;
-      }
-      await this._loadStatus();
-    } catch (err) {
-      console.error("TTS surrogate ensure failed", err);
-      this._toastError("Не удалось создать surrogate: " + (err.message || String(err)));
-    }
-  }
 
   async _runTest() {
     if (!this._selectedHomeId) return;
@@ -305,16 +288,10 @@ export class SberhomeTtsView extends LitElement {
       <div class="home-row">
         <div>
           <span style="font-weight:600;">🏠 ${h.name || h.home_id}</span>
-          ${h.scenario_id
-            ? html`<span class="scenario-id">scenario_id: ${h.scenario_id.slice(0, 8)}…</span>`
-            : html`<span class="scenario-id">не создан</span>`}
+          <span class="scenario-id">Прямая озвучка на колонке</span>
         </div>
-        ${h.scenario_id
-          ? html`<span class="badge ok">✓ создан</span>`
-          : (h.speakers && h.speakers.length > 0)
-          ? html`<button class="secondary" @click=${() => this._ensureSurrogate(h.home_id)}>
-              Создать сейчас
-            </button>`
+        ${(h.speakers && h.speakers.length > 0)
+          ? html`<span class="badge ok">Нативный TTS</span>`
           : html`<span class="badge absent" title="Нет колонок Sber в этом доме">
               без колонок
             </span>`}
@@ -403,10 +380,10 @@ export class SberhomeTtsView extends LitElement {
   }
 
   /**
-   * Подсказки с готовыми Jinja2-шаблонами для surrogate-TTS.
+   * Подсказки с готовыми Jinja2-шаблонами для TTS.
    * Клик по `<code>` дописывает сниппет в текущую фразу.
    * Бэкенд (TtsSurrogateService.send) рендерит шаблон перед отправкой
-   * в Sber на КАЖДЫЙ вызов — для surrogate это «live»-подстановка.
+   * в колонку на каждый вызов.
    */
   _renderTemplateExamples() {
     return html`
@@ -439,7 +416,7 @@ export class SberhomeTtsView extends LitElement {
           </li>
         </ul>
         <div class="template-hint">
-          Surrogate-TTS подставляет значения <strong>на каждое произнесение</strong>
+          TTS подставляет значения <strong>на каждое произнесение</strong>
           (через <code>sberhome.tts_send</code> или <code>notify.sber_tts_*</code>
           в HA-автоматизации).
           Доступны стандартные функции: <code>states()</code>,
@@ -454,15 +431,16 @@ export class SberhomeTtsView extends LitElement {
     if (this._loading) return html`<p>Loading…</p>`;
     return html`
       <div class="banner">
-        <div class="title">🧪 EXPERIMENTAL</div>
+        <div class="title">Нативная озвучка</div>
         <div class="body">
-          Фича работает через run-time edit Sber-сценария. Каждый вызов = 2–3 API-call'а
-          в облако. Не для частых уведомлений (>1/мин). Sber может изменить wire-формат
-          или начать лимитировать.
+          Текст передаётся колонке напрямую по локальной сети. Колонка использует
+          штатный синтез речи; авторизация Сбер ID и доступ к сети должны работать.
+          Ограничение сообщения — 1000 символов. Подтверждение означает приём текста,
+          а не окончание речи. Аппаратно проверено на SberBoom Home R2.
         </div>
       </div>
 
-      <div class="section-title">Состояние surrogate-сценариев</div>
+      <div class="section-title">Колонки по домам</div>
       <div class="card" style="padding:0;">
         ${this._homes.length === 0
           ? html`<div style="padding:14px;text-align:center;color:#888;font-size:12px;">

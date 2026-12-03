@@ -1,12 +1,4 @@
-"""TTS surrogate — HA-side feature для произнесения произвольного текста
-через Sber колонки путём run-time edit'а Sber-сценария-болванки.
-
-🧪 EXPERIMENTAL. См. CHANGELOG v5.6.0 и spec.
-
-Wire-формат scenario'я не дублируется — `TtsSurrogateService._build_body`
-конструирует :class:`IntentSpec` и пропускает через существующий
-проверенный ``intents.encoder.encode_scenario``.
-"""
+"""Native TTS with compatibility imports and legacy scenario marker helpers."""
 
 from .marker import (
     MARKER_PREFIX,

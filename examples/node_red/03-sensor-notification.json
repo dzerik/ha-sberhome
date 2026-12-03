@@ -1,0 +1,177 @@
+[
+  {
+    "id": "7d6c1d45748c512c",
+    "type": "tab",
+    "label": "SberHome · 3. Событие датчика",
+    "disabled": true,
+    "info": "Выберите собственный binary_sensor в Events: state. Пример реагирует на переход в on; не запускается при подключении или восстановлении unknown/unavailable. Настройте Action и включите вкладку."
+  },
+  {
+    "id": "a9343e38761ac7fb",
+    "type": "server",
+    "name": "HA — настройте подключение",
+    "version": 6,
+    "addon": false,
+    "rejectUnauthorizedCerts": true,
+    "ha_boolean": [
+      "y",
+      "yes",
+      "true",
+      "on",
+      "home",
+      "open"
+    ],
+    "connectionDelay": true,
+    "cacheJson": true,
+    "heartbeat": false,
+    "heartbeatInterval": 30,
+    "areaSelector": "friendlyName",
+    "deviceSelector": "friendlyName",
+    "entitySelector": "friendlyName",
+    "statusSeparator": ": ",
+    "statusYear": "hidden",
+    "statusMonth": "short",
+    "statusDay": "numeric",
+    "statusHourCycle": "default",
+    "statusTimeFormat": "h:m",
+    "enableGlobalContextStore": false
+  },
+  {
+    "id": "3464c050506bb073",
+    "type": "comment",
+    "z": "7d6c1d45748c512c",
+    "name": "Замените датчик, TTS-провайдер и колонку",
+    "info": "Используйте фактическое состояние on/off, а не локализованную подпись HA. Для датчика протечки on означает тревогу; здесь пример двери.",
+    "x": 370,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "461c24850e7084d5",
+    "type": "server-state-changed",
+    "z": "7d6c1d45748c512c",
+    "name": "Дверь: off → on",
+    "server": "a9343e38761ac7fb",
+    "version": 6,
+    "outputs": 2,
+    "exposeAsEntityConfig": "",
+    "entities": {
+      "entity": [
+        "binary_sensor.replace_me_door"
+      ],
+      "substring": [],
+      "regex": []
+    },
+    "outputInitially": false,
+    "stateType": "str",
+    "ifState": "on",
+    "ifStateType": "str",
+    "ifStateOperator": "is",
+    "outputOnlyOnStateChange": true,
+    "for": "0",
+    "forType": "num",
+    "forUnits": "seconds",
+    "ignorePrevStateNull": true,
+    "ignorePrevStateUnknown": true,
+    "ignorePrevStateUnavailable": true,
+    "ignoreCurrentStateUnknown": true,
+    "ignoreCurrentStateUnavailable": true,
+    "outputProperties": [],
+    "x": 210,
+    "y": 160,
+    "wires": [
+      [
+        "39c5f1f6af7488ff"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "39c5f1f6af7488ff",
+    "type": "api-call-service",
+    "z": "7d6c1d45748c512c",
+    "name": "TTS: уведомление",
+    "server": "a9343e38761ac7fb",
+    "version": 7,
+    "debugenabled": false,
+    "action": "tts.speak",
+    "floorId": [],
+    "areaId": [],
+    "deviceId": [],
+    "entityId": [
+      "tts.piper"
+    ],
+    "labelId": [],
+    "data": "{\"media_player_entity_id\":\"media_player.sberboom_ha_audio_output\",\"message\":\"Дверь открыта.\"}",
+    "dataType": "json",
+    "mergeContext": "",
+    "mustacheAltTags": false,
+    "outputProperties": [],
+    "queue": "none",
+    "blockInputOverrides": true,
+    "x": 510,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "645554614d0aede1",
+    "type": "catch",
+    "z": "7d6c1d45748c512c",
+    "name": "Ошибка действия",
+    "scope": [
+      "39c5f1f6af7488ff"
+    ],
+    "uncaught": false,
+    "x": 300,
+    "y": 300,
+    "wires": [
+      [
+        "be265dbb914b1f9a"
+      ]
+    ]
+  },
+  {
+    "id": "be265dbb914b1f9a",
+    "type": "change",
+    "z": "7d6c1d45748c512c",
+    "name": "Краткая диагностика",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"status\":\"action_failed\",\"hint\":\"Проверьте сервер HA, сущность и настройки действия\"}",
+        "tot": "json"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 530,
+    "y": 300,
+    "wires": [
+      [
+        "c789dc6fe2d088f3"
+      ]
+    ]
+  },
+  {
+    "id": "c789dc6fe2d088f3",
+    "type": "debug",
+    "z": "7d6c1d45748c512c",
+    "name": "Ошибка: смотрите статус узла",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 830,
+    "y": 300,
+    "wires": []
+  }
+]

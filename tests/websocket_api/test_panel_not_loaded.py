@@ -22,6 +22,8 @@ from .conftest import Panel
 _SPEC = {"name": "Сценарий", "phrases": ["привет"], "actions": []}
 
 FIELDS: dict[str, dict[str, Any]] = {
+    "audio/configure": {"serial": "speaker", "enabled": True},
+    "audio/test": {"serial": "speaker"},
     "device_write_schema": {"device_id": "d"},
     "device_detail": {"device_id": "d"},
     "refetch_device": {"device_id": "d"},
@@ -44,6 +46,8 @@ FIELDS: dict[str, dict[str, Any]] = {
     "tts_surrogate/test": {"home_id": "h", "message": "m"},
     "ttc_surrogate/ensure": {"home_id": "h"},
     "ttc_surrogate/test": {"home_id": "h", "message": "m"},
+    "voice/send_text": {"home_id": "h", "device_ids": ["d"], "message": "m"},
+    "voice/send_audio": {"home_id": "h", "device_ids": ["d"], "audio_base64": "YQ=="},
 }
 """Обязательные поля команд; остальные команды полей не требуют."""
 
@@ -55,6 +59,18 @@ EMPTY_RESULTS: dict[str, dict[str, Any]] = {
     "tts_surrogate/test": {"ok": False, "error": "integration not loaded"},
     "ttc_surrogate/ensure": {"ok": False, "error": "integration not loaded"},
     "ttc_surrogate/test": {"ok": False, "error": "integration not loaded"},
+    "voice/status": {
+        "loaded": False,
+        "homes": [],
+        "tts_engines": [],
+        "default_tts_engine": None,
+        "limits": {
+            "record_seconds": 28,
+            "max_audio_bytes": 2097152,
+            "max_message_length": 1000,
+            "max_targets": 10,
+        },
+    },
 }
 """Команды, отвечающие пустым результатом вместо ошибки ``not_loaded``."""
 
@@ -81,6 +97,9 @@ async def test_command_answers_while_entry_waits_for_cloud(
         assert response["result"] == EMPTY_RESULTS[command]
     else:
         assert response["success"] is False, response
-        assert response["error"]["code"] == "not_loaded"
+        expected_code = "voice_error" if command.startswith("voice/") else "not_loaded"
+        assert response["error"]["code"] == expected_code
+        if command.startswith("voice/"):
+            assert response["error"]["translation_key"] == "voice_unavailable"
     # Без координатора команда не ходит в облако.
     assert len(fake_cloud.requests) == requests_before

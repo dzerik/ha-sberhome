@@ -48,6 +48,9 @@ async def async_setup_entry(
             if ent.platform is Platform.MEDIA_PLAYER:
                 entities.append(SberSbermapMediaPlayer(coordinator, device_id, ent))
     async_add_entities(entities)
+    from .audio_entities import async_setup_audio_entities
+
+    async_setup_audio_entities(entry, Platform.MEDIA_PLAYER, async_add_entities)
 
     try:
         platform = entity_platform.async_get_current_platform()
@@ -57,16 +60,19 @@ async def async_setup_entry(
         "send_custom_key",
         {vol.Required("key"): vol.In(["confirm", "back", "home"])},
         "async_send_custom_key",
+        required_features=[MediaPlayerEntityFeature.SELECT_SOURCE],
     )
     platform.async_register_entity_service(
         "send_direction",
         {vol.Required("direction"): vol.In(["up", "down", "left", "right"])},
         "async_send_direction",
+        required_features=[MediaPlayerEntityFeature.SELECT_SOURCE],
     )
     platform.async_register_entity_service(
         "play_channel",
         {vol.Required("channel"): vol.Coerce(int)},
         "async_play_channel",
+        required_features=[MediaPlayerEntityFeature.SELECT_SOURCE],
     )
 
 

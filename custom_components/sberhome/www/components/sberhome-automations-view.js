@@ -13,7 +13,6 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
-import { Localized } from "../i18n/index.js";
 
 // Subviews импортируются ДИНАМИЧЕСКИ с тем же cache-buster `?v=…`, что
 // у самого этого модуля. Иначе браузер навсегда кэширует подмодули
@@ -24,11 +23,13 @@ import { Localized } from "../i18n/index.js";
 // зарегистрированы в customElements.
 const _v = new URL(import.meta.url).searchParams.get("v") || "";
 const _q = _v ? `?v=${_v}` : "";
+const { Localized } = await import(`../i18n/index.js${_q}`);
 await Promise.all([
   import(`./sberhome-intents-view.js${_q}`),
   import(`./sberhome-listeners-view.js${_q}`),
   import(`./sberhome-tts-view.js${_q}`),
   import(`./sberhome-ttc-view.js${_q}`),
+  import(`./sberhome-voice-view.js${_q}`),
 ]);
 
 export class SberhomeAutomationsView extends Localized(LitElement) {
@@ -246,6 +247,11 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
           class="chip ${this._section === "ttc" ? "active" : ""}"
           @click=${() => (this._section = "ttc")}
         >🎙 ${this.t("tab.ttc")}</button>
+        <button
+          class="chip ${this._section === "voice" ? "active" : ""}"
+          aria-pressed=${this._section === "voice"}
+          @click=${() => (this._section = "voice")}
+        >${this.t("voice.chip")}</button>
       </div>
 
       ${this._section === "intents"
@@ -261,7 +267,9 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
           ></sberhome-listeners-view>`
         : this._section === "tts"
         ? html`<sberhome-tts-view .hass=${this.hass}></sberhome-tts-view>`
-        : html`<sberhome-ttc-view .hass=${this.hass}></sberhome-ttc-view>`}
+        : this._section === "ttc"
+        ? html`<sberhome-ttc-view .hass=${this.hass}></sberhome-ttc-view>`
+        : html`<sberhome-voice-view .hass=${this.hass}></sberhome-voice-view>`}
     `;
   }
 }
