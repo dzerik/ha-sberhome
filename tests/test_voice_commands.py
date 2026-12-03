@@ -28,6 +28,7 @@ def setup(hass):
 
     coord = coordinator(hass)
     coord.audio.backend = object()
+    coord.audio.async_validate_voice_targets = AsyncMock()
     coord.audio.async_send_voice = AsyncMock(
         return_value=SimpleNamespace(
             status=3,
@@ -436,3 +437,20 @@ async def test_multiple_ids_for_one_serial_report_each_recipient_without_replayi
             },
         ],
     }
+
+
+async def test_coexistence_preflight_fails_before_external_synthesis(hass):
+    from custom_components.sberhome.audio import AudioError
+
+    coord, service = setup(hass)
+    coord.audio.async_validate_voice_targets.side_effect = AudioError("voice_update_required")
+    with (
+        patch(
+            "custom_components.sberhome.voice_commands.async_synthesize", new_callable=AsyncMock
+        ) as synth,
+        pytest.raises(ServiceValidationError) as raised,
+    ):
+        await service.async_send_text(["speaker1"], "private command", tts_entity_id="tts.piper")
+    assert raised.value.translation_key == "voice_update_required"
+    synth.assert_not_awaited()
+    coord.audio.async_send_voice.assert_not_awaited()

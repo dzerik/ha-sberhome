@@ -671,6 +671,15 @@
     },
     "voice_timeout": {
       "message": "Voice command timed out. Check whether the speaker acted before trying again."
+    },
+    "voice_update_required": {
+      "message": "Update SBoom: the installed version cannot yield the local connection for SberHome voice commands."
+    },
+    "voice_busy": {
+      "message": "Stop this speaker’s HA audio output before sending a voice command."
+    },
+    "voice_transport_busy": {
+      "message": "The speaker’s local connection is busy or restarting. Try again after the current operation finishes."
     }
   }
 }

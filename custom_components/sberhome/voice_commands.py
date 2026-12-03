@@ -134,9 +134,18 @@ class VoiceCommandService:
         task = asyncio.current_task()
         assert task is not None
         self._tasks.add(task)
+        serials = list(dict.fromkeys(serial for _, serial in targets))
+        audio = self._coord.audio
+        assert audio is not None
         try:
             try:
                 async with asyncio.timeout(90):
+                    try:
+                        await audio.async_validate_voice_targets(serials)
+                    except AudioError as error:
+                        raise ServiceValidationError(
+                            translation_domain=DOMAIN, translation_key=error.code
+                        ) from None
                     source = await load()
                     try:
                         pcm = await self._coord.hass.async_add_executor_job(
@@ -154,8 +163,6 @@ class VoiceCommandService:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="voice_unavailable"
                 )
-            audio = self._coord.audio
-            assert audio is not None
 
             async def deliver(serial: str) -> dict[str, Any]:
                 try:
@@ -173,7 +180,6 @@ class VoiceCommandService:
                 }
 
             # Alias UUIDs share one physical delivery and each retain their own result.
-            serials = list(dict.fromkeys(serial for _, serial in targets))
             delivered = await asyncio.gather(*(deliver(serial) for serial in serials))
             by_serial = dict(zip(serials, delivered, strict=True))
             results = [{"device_id": uid, **by_serial[serial]} for uid, serial in targets]

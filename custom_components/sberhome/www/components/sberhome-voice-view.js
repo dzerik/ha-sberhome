@@ -14,7 +14,7 @@ const DEFAULT_LIMITS = {
 const SAFE_ERRORS = new Set([
   "voice_invalid_audio", "voice_invalid_target", "voice_invalid_message", "voice_tts_unavailable",
   "voice_unavailable", "voice_timeout", "audio_auth_required", "audio_certificate_mismatch",
-  "audio_unavailable",
+  "audio_unavailable", "voice_update_required", "voice_busy", "voice_transport_busy",
 ]);
 
 // JSON string escapes are valid in quoted YAML, including the additional line separators.

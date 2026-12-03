@@ -671,6 +671,15 @@
     },
     "voice_timeout": {
       "message": "Buyruqni yuborish vaqti tugadi. Qayta urinishdan oldin karnay uni bajarganini tekshiring."
+    },
+    "voice_update_required": {
+      "message": "SBoom’ni yangilang: o‘rnatilgan versiya SberHome ovozli buyruqlari uchun mahalliy ulanishni bo‘shata olmaydi."
+    },
+    "voice_busy": {
+      "message": "Ovozli buyruq yuborishdan oldin bu karnayning HA audio chiqishini to‘xtating."
+    },
+    "voice_transport_busy": {
+      "message": "Karnayning mahalliy ulanishi band yoki qayta ishga tushmoqda. Joriy amal tugagach, qayta urinib ko‘ring."
     }
   }
 }

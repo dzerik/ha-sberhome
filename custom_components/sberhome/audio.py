@@ -308,11 +308,12 @@ class SpeakerAudioManager:
             device = await self._device(serial)
             await self._check_codec()
             host = await self.resolver(device)
-            session = self._new_session(host, device)
-            try:
-                await session.async_probe()
-            finally:
-                await session.async_close()
+            async with self._speech_locks.setdefault(serial, asyncio.Lock()):
+                session = self._new_session(host, device)
+                try:
+                    await session.async_probe()
+                finally:
+                    await session.async_close()
         except AudioError:
             raise
         except CastCertificateError:
@@ -545,9 +546,34 @@ class SpeakerAudioManager:
             validate_pcm(pcm)
         except ValueError:
             raise AudioError("voice_invalid_audio") from None
+        if serial in self._tasks:
+            raise AudioError("voice_busy")
         return await self._async_speech(
-            serial, lambda session: session.async_send_voice(pcm), error_code="voice_unavailable"
+            serial,
+            lambda session: session.async_send_voice(pcm),
+            error_code="voice_unavailable",
+            borrow_transport=True,
         )
+
+    async def async_validate_voice_targets(self, serials: list[str]) -> None:
+        """Check local coexistence before sending text to a synthesis provider."""
+        from .voice_coexistence import async_validate_voice_transport
+
+        for serial in dict.fromkeys(serials):
+            if self._closed:
+                raise AudioError("voice_unavailable")
+            if serial in self._tasks:
+                raise AudioError("voice_busy")
+            try:
+                device = await self._device(serial)
+                host = await self.resolver(device)
+                await async_validate_voice_transport(self.hass, host, serial)
+            except AudioError:
+                raise
+            except AuthError:
+                raise AudioError("audio_auth_required") from None
+            except Exception:
+                raise AudioError("voice_unavailable") from None
 
     async def _async_speech[T](
         self,
@@ -555,6 +581,7 @@ class SpeakerAudioManager:
         operation: Callable[[AudioSession], Awaitable[T]],
         *,
         error_code: str = "speech_unavailable",
+        borrow_transport: bool = False,
     ) -> T:
         if self._closed:
             raise AudioError(error_code)
@@ -569,11 +596,22 @@ class SpeakerAudioManager:
                 host = await self.resolver(device)
                 if self._closed:
                     raise AudioError(error_code)
-                session = self._new_session(host, device)
-                try:
-                    return await operation(session)
-                finally:
-                    await session.async_close()
+                async with contextlib.AsyncExitStack() as stack:
+                    if borrow_transport:
+                        from .voice_coexistence import async_voice_transport_lease
+
+                        if serial in self._tasks:
+                            raise AudioError("voice_busy")
+                        await stack.enter_async_context(
+                            async_voice_transport_lease(self.hass, host, serial)
+                        )
+                    if self._closed:
+                        raise AudioError(error_code)
+                    session = self._new_session(host, device)
+                    try:
+                        return await operation(session)
+                    finally:
+                        await session.async_close()
         except AudioError:
             raise
         except CastCertificateError:
@@ -586,7 +624,22 @@ class SpeakerAudioManager:
             if callable(invalidate):
                 invalidate()
             raise AudioError("audio_auth_required") from None
-        except Exception:
+        except Exception as error:
+            trace = error.__traceback__
+            while trace is not None and trace.tb_next is not None:
+                trace = trace.tb_next
+            site = f"{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}" if trace else "unknown"
+            # Never log exception text, URLs, audio content or authentication.
+            _LOGGER.warning(
+                "Local speech delivery failed: kind=%s site=%s diagnostic=%s "
+                "received_close=%s sent_close=%s errno=%s",
+                type(error).__name__,
+                site,
+                getattr(error, "diagnostic_code", None),
+                getattr(error, "ws_close_code", None),
+                getattr(error, "ws_sent_close_code", None),
+                getattr(error, "errno", None),
+            )
             raise AudioError(error_code) from None
         finally:
             self._speech_tasks.discard(task)
