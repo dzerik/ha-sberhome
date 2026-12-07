@@ -56,10 +56,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -75,11 +75,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # Must match python_version in [tool.mypy] (pyproject.toml).
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -101,27 +101,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.13', '3.14']
+        include:
+          - python-version: '3.13'
+            constraints: .github/workflows/constraints-ha-2026.2.3.txt
+          - python-version: '3.14'
+            constraints: .github/workflows/constraints.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - name: Install dependencies
-        # CI-only tool pins live in .github/workflows/constraints.txt.
+        env:
+          UV_CONSTRAINT: ${{ matrix.constraints }}
         # xdist / timeout are CI-only conveniences, not in requirements_test.txt.
         # --prerelease=allow: pytest-homeassistant-custom-component pulls
         # aiohasupervisor as a pre-release; uv refuses by default.
         run: |
-          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -r requirements_test.txt
-          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -e .
-          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt \
-            pytest-xdist pytest-timeout
+          uv pip install --prerelease=allow -r requirements_test.txt -e . pytest-xdist pytest-timeout
       - name: Run tests
         # -n auto      parallel across CPU cores (~3× on GitHub runners)
         # --timeout    kills hung tests instead of timing out the whole job

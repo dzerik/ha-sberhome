@@ -1,0 +1,5 @@
+# Media package pins and minimums for the oldest HA supported in hacs.json.
+# https://github.com/home-assistant/core/blob/2026.2.3/homeassistant/package_constraints.txt
+-c constraints.txt
+av==16.0.1
+websockets==15.0.1
