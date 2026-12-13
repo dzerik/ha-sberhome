@@ -334,7 +334,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
     // Sber не распознаёт латиницу в названии сценария (имя используется как
     // голосовой триггер «Запусти …»). Проверено вживую.
     if (/[a-z]/i.test(this._draft.name || "")) {
-      return "В названии нельзя использовать латинские буквы — Сбер их не распознаёт по голосу. Используйте кириллицу.";
+      return this.t("scenario.cyrillic");
     }
     const triggers = this._triggers();
     if (!(this._draft.phrases || []).length && !triggers.length) {
@@ -369,7 +369,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
     // Пока в backend нет sentinel-task, блокируем сохранение в UI с понятной
     // ошибкой вместо опасного API-call'а.
     const hasRealAction = actions.some(
-      (a) => !a.unknown && a.type !== "ha_event_only",
+      (a) => a.unknown ? !!a.data?.raw?.type : a.type !== "ha_event_only",
     );
     if (!hasRealAction) {
       return this.t("scenario.actionRequired");
@@ -766,7 +766,8 @@ class SberHomeIntentModal extends Localized(LitElement) {
 
   render() {
     if (!this._draft) return html``;
-    const readOnly = !this.isNew && !this._draft.is_ha_managed;
+    const readOnly = (!this.isNew && !this._draft.is_ha_managed)
+      || (this._draft.actions || []).some((action) => action.unknown);
 
     return html`
       <div class="backdrop" @click=${this._onBackdropClick}></div>
@@ -1119,7 +1120,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
   _renderActionDigest(action, idx, readOnly) {
     if (action.unknown) {
       return html`<div class="digest-row unknown">
-        <span class="digest-summary">⚠ ${action.type} (Sber, read-only)</span>
+        <span class="digest-summary">${this.t("conditions.unknown", { type: action.type })}</span>
       </div>`;
     }
     return html`

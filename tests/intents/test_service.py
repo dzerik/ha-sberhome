@@ -348,3 +348,10 @@ async def test_disabled_create_cleanup_if_deactivation_fails():
             IntentSpec(name="Отключённый", phrases=["проверка"], enabled=False)
         )
     coord.client.transport.delete.assert_awaited_once_with("/scenario/v2/scenario/sc-1")
+
+
+async def test_missing_home_id_skips_unaddressed_history():
+    service, coord = _build_service(list_response=[SAMPLE_SCENARIO])
+    coord.state_cache.get_homes.return_value = [UnionDto()]
+    assert (await service.list_intents())[0].last_fired_at is None
+    coord.client.scenarios.history.assert_not_awaited()

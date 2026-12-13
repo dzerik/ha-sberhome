@@ -35,10 +35,10 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/voice-browser" playwright@1.66.0-alpha-2026-11-18
           "$RUNNER_TEMP/voice-browser/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Exercise microphone, upload and explicit delivery
+      - name: Exercise voice, scenario and device controls
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/voice-browser/node_modules/playwright
-        run: node --test tests/frontend/voice-panel.test.cjs
+        run: node --test tests/frontend/*.test.cjs
 
   node_red_examples:
     name: Node-RED examples

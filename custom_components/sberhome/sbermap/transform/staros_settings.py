@@ -429,7 +429,11 @@ def _make_equalizer(node: SettingNodeDto, product: str, serial: str) -> list[Sta
             options=tuple(preset_names),
             eq_role="preset",
             eq_presets=node.preset_bands or None,
-            eq_user_bands=tuple(node.user_bands) if node.preset_bands else None,
+            # A personal curve is independent of whether the firmware sends
+            # a table of preset levels or just a list of their names.
+            eq_user_bands=tuple(node.user_bands)
+            if node.user_bands and not isinstance(node, _SyntheticEqNode)
+            else None,
             **base,
         )
     )

@@ -7,6 +7,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 
 from ..sbermap import resolve_device_category
@@ -109,6 +110,12 @@ async def ws_toggle_device(
         vol.Required("type"): "sberhome/set_device_area",
         vol.Required("device_id"): str,
         vol.Required("area_id"): vol.Any(str, None),
+        vol.Optional("sync_room"): {
+            vol.Required("home_id"): vol.Any(str, None),
+            vol.Required("room_id"): str,
+            vol.Required("room_name"): str,
+            vol.Required("create"): bool,
+        },
     }
 )
 @websocket_api.async_response
@@ -137,9 +144,35 @@ async def ws_set_device_area(
             "Device not registered in HA (подключи сначала)",
         )
         return
+    area_id = msg["area_id"]
+    if "sync_room" in msg:
+        # Check the preview and write in the same event-loop turn. Never undo
+        # another user's assignment or create a room for a stale selection.
+        source = msg["sync_room"]
+        uid = msg["device_id"]
+        cache = coord.state_cache
+        enabled = coord.enabled_device_ids
+        areas = ar.async_get(hass)
+        name = source["room_name"].strip()
+        if (
+            ha_device.area_id is not None
+            or uid not in coord.devices
+            or (enabled is not None and uid not in enabled)
+            or not source["room_id"]
+            or not name
+            or cache.device_home_id(uid) != source["home_id"]
+            or cache.device_room_id(uid) != source["room_id"]
+            or cache.device_room(uid) != source["room_name"]
+            or source["create"] != (area_id is None)
+            or (area_id is not None and areas.async_get_area(area_id) is None)
+        ):
+            connection.send_error(msg["id"], "area_changed", "Check the room and area again")
+            return
+        if source["create"]:
+            area_id = areas.async_get_or_create(name).id
     device_registry = dr.async_get(hass)
-    device_registry.async_update_device(ha_device.id, area_id=msg["area_id"])
+    device_registry.async_update_device(ha_device.id, area_id=area_id)
     connection.send_result(
         msg["id"],
-        {"success": True, "ha_device_id": ha_device.id, "area_id": msg["area_id"]},
+        {"success": True, "ha_device_id": ha_device.id, "area_id": area_id},
     )

@@ -82,7 +82,7 @@ async def test_intent_commands_surface_cloud_errors(
     get = await panel("intents/get", intent_id="sc-1")
     update = await panel("intents/update", intent_id="sc-1", spec=SPEC)
     delete = await panel("intents/delete", intent_id="sc-1")
-    run = await panel("intents/test", intent_id="sc-1")
+    run = await panel("intents/test", confirmed=True, intent_id="sc-1")
 
     assert get["error"]["code"] == "fetch_failed"
     assert update["error"]["code"] == "update_failed"
@@ -96,7 +96,7 @@ async def test_intent_test_of_missing_scenario_fails_without_running(
     await _loaded(setup_sberhome, fake_cloud)
     fake_cloud.on("GET", "/scenario/v2/scenario/sc-9", {"result": {}})
 
-    response = await panel("intents/test", intent_id="sc-9")
+    response = await panel("intents/test", confirmed=True, intent_id="sc-9")
 
     assert response["error"]["code"] == "test_failed"
     assert fake_cloud.sent("POST", "/scenario/v2/scenario/sc-9/run") == []

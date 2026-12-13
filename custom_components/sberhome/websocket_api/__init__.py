@@ -25,6 +25,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
 from .audio import ws_audio_configure, ws_audio_status, ws_audio_test
+from .catalog import ws_scenario_templates
 from .commands import ws_clear_commands, ws_commands, ws_subscribe_commands
 from .devices import (
     ws_device_detail,
@@ -35,12 +36,14 @@ from .devices import (
 from .diagnose import ws_diagnose_device
 from .enabled import ws_set_device_area, ws_set_enabled, ws_toggle_device
 from .intents import (
+    ws_control_intent,
     ws_create_intent,
     ws_delete_intent,
     ws_devices_for_picker,
     ws_get_intent,
     ws_intent_schema,
     ws_list_intents,
+    ws_preview_intent,
     ws_test_intent,
     ws_update_intent,
 )
@@ -72,7 +75,7 @@ from .settings import (
     ws_import_config,
     ws_update_settings,
 )
-from .staros import ws_staros_dump, ws_staros_list
+from .staros import ws_staros_dump, ws_staros_list, ws_staros_restore_equalizer
 from .state_diffs import (
     ws_clear_state_diffs,
     ws_state_diffs,
@@ -137,6 +140,9 @@ _COMMANDS = (
     ws_update_intent,
     ws_delete_intent,
     ws_test_intent,
+    ws_scenario_templates,
+    ws_control_intent,
+    ws_preview_intent,
     ws_devices_for_picker,
     # v5.5.0 — YAML-decl listeners (read-only)
     ws_list_listeners,
@@ -172,6 +178,7 @@ _COMMANDS = (
     ws_test_ttc_surrogate,
     # v5.21.0 — настройки умных колонок (канал /v18): таб «Колонки»
     ws_staros_list,
+    ws_staros_restore_equalizer,
     # v6.2.0 — сырой дамп дерева настроек колонки (диагностика/фикстуры)
     ws_staros_dump,
 )

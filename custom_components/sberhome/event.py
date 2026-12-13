@@ -8,7 +8,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, EVENT_SOURCE_LISTENER
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .intent_dispatcher import EVENT_SBERHOME_INTENT
@@ -29,11 +29,22 @@ async def async_setup_entry(
         for ent in ha_entities:
             if ent.platform is Platform.EVENT:
                 entities.append(SberSbermapEvent(coordinator, device_id, ent))
-    # Событие «сценарий сработал» — нативный HA-триггер на каждый сценарий.
-    for scenario in coordinator.scenarios:
-        if scenario.id and scenario.name:
-            entities.append(SberScenarioEvent(coordinator, scenario.id, scenario.name))
     async_add_entities(entities)
+    known: set[str] = set()
+
+    @callback
+    def discover_scenarios() -> None:
+        added: list[EventEntity] = []
+        for scenario in coordinator.scenarios:
+            if not scenario.id or not scenario.name or scenario.id in known:
+                continue
+            known.add(scenario.id)
+            added.append(SberScenarioEvent(coordinator, scenario.id, scenario.name))
+        if added:
+            async_add_entities(added)
+
+    discover_scenarios()
+    entry.async_on_unload(coordinator.async_add_listener(discover_scenarios))
 
 
 class SberScenarioEvent(CoordinatorEntity[SberHomeCoordinator], EventEntity):
@@ -71,6 +82,13 @@ class SberScenarioEvent(CoordinatorEntity[SberHomeCoordinator], EventEntity):
     def _scenario(self):
         return next((s for s in self.coordinator.scenarios if s.id == self._scenario_id), None)
 
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        scenario = self._scenario()
+        if scenario and scenario.name:
+            self._attr_name = scenario.name
+        super()._handle_coordinator_update()
+
     @property
     def available(self) -> bool:
         return super().available and self._scenario() is not None
@@ -90,13 +108,15 @@ class SberScenarioEvent(CoordinatorEntity[SberHomeCoordinator], EventEntity):
         базовое, чтобы не стрелять дважды.
         """
         data = event.data or {}
-        if data.get("slug") is not None:
+        if data.get("slug") is not None or data.get("source") == EVENT_SOURCE_LISTENER:
             return
         if data.get("scenario_id") != self._scenario_id:
             return
         self._trigger_event(
             "triggered",
             {
+                "scenario_id": self._scenario_id,
+                "home_id": data.get("home_id"),
                 "name": data.get("name"),
                 "type": data.get("type"),
                 "trigger_type": data.get("trigger_type"),

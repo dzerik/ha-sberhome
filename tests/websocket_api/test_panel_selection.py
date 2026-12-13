@@ -225,3 +225,40 @@ async def test_set_device_area_for_device_not_in_home_assistant(
     response = await panel("set_device_area", device_id="lamp-2", area_id=None)
 
     assert response["error"]["code"] == "device_not_in_ha"
+
+
+async def test_sync_room_checks_preview_before_changing_only_unassigned_devices(
+    hass, setup_sberhome, fake_cloud, panel
+):
+    _cloud_with_two_lamps(fake_cloud)
+    options = {CONF_ENABLED_DEVICE_UIDS: ["SN-lamp-1", "SN-lamp-2"]}
+    entry = await setup_sberhome(options=options)
+    original = dict(entry.options)
+    rooms = ar.async_get(hass)
+    # HA initially registers the suggested area. Simulate it being removed.
+    rooms.async_delete(rooms.async_get_area_by_name("Кухня").id)
+    await hass.async_block_till_done()
+    old = rooms.async_create("Кабинет")
+    room = {"home_id": "home-1", "room_id": "room-1", "room_name": "Кухня", "create": True}
+
+    async def sync(uid="lamp-1", area_id=None, **changes):
+        return await panel(
+            "set_device_area", device_id=uid, area_id=area_id, sync_room={**room, **changes}
+        )
+
+    for changed in (
+        {"home_id": "home-2"},
+        {"room_id": "room-2"},
+        {"room_name": "Спальня"},
+        {"create": False},
+        {"create": False, "area_id": "removed"},
+    ):
+        assert (await sync(**changed))["error"]["code"] == "area_changed"
+    assert rooms.async_get_area_by_name("Кухня") is None
+    assert (await sync(create=False, area_id=old.id))["result"]["area_id"] == old.id
+    assert (await sync())["error"]["code"] == "area_changed"
+    assert rooms.async_get_area_by_name("Кухня") is None
+    assert _ha_device(hass, "SN-lamp-1").area_id == old.id
+    result = await sync("lamp-2")
+    assert result["result"]["area_id"] == rooms.async_get_area_by_name("Кухня").id
+    assert entry.options == original

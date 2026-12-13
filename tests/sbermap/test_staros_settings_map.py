@@ -390,6 +390,7 @@ def test_equalizer_server_preset_wins_over_band_matching():
     )
     preset = next(e for e in ents if e.eq_role == "preset")
     assert preset.state == "flat"
+    assert preset.eq_user_bands == (2, 2, 2, 2, 2)
 
 
 def test_equalizer_without_id_gives_no_entities():

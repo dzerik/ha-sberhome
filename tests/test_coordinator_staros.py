@@ -198,6 +198,91 @@ async def test_staros_named_preset_keeps_personal_curve_separate():
 
 
 @pytest.mark.asyncio
+async def test_restore_personal_equalizer_is_atomic_and_checks_preview():
+    from custom_components.sberhome.aiosber.service.stereo import Pair
+
+    api = AsyncMock()
+    coord = _coord(api)
+    coord.state_cache.get_all_devices.return_value = {"P": MagicMock(serial_number="PAIR")}
+    coord.stereo_pairs = {"P": Pair("incomplete")}
+    api.list_devices.return_value = [StarosDeviceDto(serial_number="PAIR", product="stereopair")]
+    api.get_settings_deep.return_value = SettingScreenDto.from_dict(
+        {
+            "settings": [
+                {
+                    "type": "EQUALIZER",
+                    "id": "eq",
+                    "enabled": False,
+                    "activePreset": "Ровный",
+                    "userPreset": {"user": [3, 1]},
+                    "presets": {"Ровный": [0, 0]},
+                    "frequencies": [300, 500],
+                    "minMaxStep": [-4, 4, 0.5],
+                }
+            ]
+        }
+    )
+    await coord._refresh_staros()
+
+    async def restore(levels, freq=(300, 500), expected=(3, 1)):
+        await coord.async_restore_staros_equalizer("PAIR", "eq", list(freq), levels, list(expected))
+
+    with pytest.raises(ValueError, match="Stereo pair changed"):
+        await restore([0, 1])
+    coord.stereo_pairs = {"P": Pair("confirmed", "L", "R", "pair-id")}
+    for levels in ([], [1], [1, 2, 3], [0, -4.5], [0.1, 1], [True, 1], [float("nan"), 1]):
+        with pytest.raises(ValueError):
+            await restore(levels)
+    with pytest.raises(ValueError):
+        await restore([0, 1], (100, 500))
+    with pytest.raises(ValueError):
+        await restore([0, 1], expected=(0, 0))
+    api.set_setting.assert_not_called()
+    api.set_setting.side_effect = AuthError("auth")
+    with pytest.raises(AuthError):
+        await restore([-1.5, 2])
+    api.set_setting.reset_mock(side_effect=True)
+    await restore([-1.5, 2])
+    api.set_setting.assert_awaited_once_with(
+        "stereopair",
+        "PAIR",
+        "eq",
+        "EQUALIZER",
+        {"enabled": False, "activePreset": "user", "user": [-1.5, 2]},
+    )
+    assert [s.state for s in coord.staros_settings_entities["PAIR"] if s.eq_role == "band"] == [
+        -1.5,
+        2,
+    ]
+    await coord.async_set_staros_setting("PAIR", "stereopair", "eq__preset", "EQUALIZER", "Ровный")
+    assert api.set_setting.await_args.args[4]["user"] == [-1.5, 2]
+    with pytest.raises(ValueError):
+        await restore([0, 0])
+
+
+@pytest.mark.asyncio
+async def test_manual_curve_survives_synthetic_eq_poll_and_preset_switches():
+    api = AsyncMock()
+    api.list_devices.return_value = [StarosDeviceDto(serial_number="SN1", product="sberboom")]
+    api.get_settings_deep.return_value = _screen()
+    coord = _coord(api)
+    await coord._refresh_staros()
+
+    async def write(role, value):
+        await coord.async_set_staros_setting(
+            "SN1", "sberboom", f"equalizer__{role}", "EQUALIZER", value
+        )
+        return api.set_setting.await_args.args[4]["user"]
+
+    manual = await write("band_3", 3)
+    assert manual == [0, 0, 0, 3, 0]
+    assert await write("preset", "Басы") == manual
+    await coord._refresh_staros()
+    assert await write("enabled", False) == manual
+    assert await write("preset", "Своя настройка") == manual
+
+
+@pytest.mark.asyncio
 async def test_two_quick_band_edits_keep_both_changes():
     api = AsyncMock()
 

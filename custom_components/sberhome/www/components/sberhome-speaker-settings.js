@@ -13,6 +13,8 @@
 import { LitElement, css, html } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+const { deviceLabels } = await import(`../i18n/device-tools.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-eq-profiles.js${new URL(import.meta.url).search}`);
 
 export class SberhomeSpeakerSettings extends Localized(LitElement) {
   static get properties() {
@@ -21,6 +23,7 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
       serial: { attribute: false }, // фильтр по одной колонке; null = все
       _data: { state: true },
       _loading: { state: true },
+      _writing: { state: true },
       _error: { state: true },
       _audioData: { state: true },
       _audioLoading: { state: true },
@@ -226,13 +229,15 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
 
   async _load() {
     this._loading = true;
+    const request = this._request = Symbol();
     try {
-      this._data = await this.hass.callWS({ type: "sberhome/staros/list" });
+      const data = await this.hass.callWS({ type: "sberhome/staros/list" });
+      if (request === this._request) this._data = data;
     } catch (err) {
       console.error("Failed to load sberhome staros settings", err);
-      this._data = null;
+      if (request === this._request) this._data = null;
     } finally {
-      this._loading = false;
+      if (request === this._request) this._loading = false;
     }
   }
 
@@ -266,29 +271,35 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error("Failed to dump staros settings", err);
-      const msg = err && err.message ? err.message : String(err);
-      this._error = `Не удалось получить дамп настроек колонки: ${msg}`;
+      this._error = deviceLabels(this.hass).unavailable;
+    }
+  }
+
+  async _write(platform, action, entityId, args = {}) {
+    if (!entityId) return;
+    this._writing = (this._writing || 0) + 1;
+    this._error = "";
+    try {
+      await this.hass.callService(platform, action, { entity_id: entityId, ...args });
+    } catch {
+      this._error = deviceLabels(this.hass).failed;
+    } finally {
+      // Saving a profile must use the acknowledged curve, including quick edits.
+      this._writing--;
+      if (!this._writing) await this._load();
     }
   }
 
   _toggle(entityId, state) {
-    if (!entityId) return;
-    this.hass.callService("switch", state === "on" ? "turn_off" : "turn_on", {
-      entity_id: entityId,
-    });
-    setTimeout(() => this._load(), 400);
+    return this._write("switch", state === "on" ? "turn_off" : "turn_on", entityId);
   }
 
   _select(entityId, option) {
-    if (!entityId) return;
-    this.hass.callService("select", "select_option", { entity_id: entityId, option });
-    setTimeout(() => this._load(), 400);
+    return this._write("select", "select_option", entityId, { option });
   }
 
   _setNumber(entityId, value) {
-    if (!entityId) return;
-    this.hass.callService("number", "set_value", { entity_id: entityId, value });
-    setTimeout(() => this._load(), 400);
+    return this._write("number", "set_value", entityId, { value });
   }
 
   _fmtFreq(hz) {
@@ -297,42 +308,34 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
   }
 
   render() {
+    const t = deviceLabels(this.hass);
     const toolbar = html`
       ${this._renderAudioOutputs()}
       <div class="toolbar">
         <button class="refresh" @click=${this._refresh} ?disabled=${this._loading}>
-          ↻ Обновить
+          ↻ ${this.t("action.refresh")}
         </button>
         <button
           class="refresh"
           @click=${this._downloadDump}
           ?disabled=${this._loading}
-          title="Скачать сырой дамп дерева настроек колонки (для диагностики и поддержки новых моделей)"
+          title=${t.dump}
         >
-          ⬇ Дамп настроек
+          ⬇ ${t.dump}
         </button>
-        <span class="hint-inline">Правки из приложения Сбера подтягиваются
-          по «Обновить», по событию от колонки и раз в 10 минут.</span>
+        <span class="hint-inline">${t.refreshHint}</span>
         ${this._error ? html`<div class="dump-error">${this._error}</div>` : ""}
       </div>
     `;
-    if (this._loading && !this._data) return html`${toolbar}<p>Загрузка…</p>`;
+    if (this._loading && !this._data) return html`${toolbar}<p>${t.loading}</p>`;
     const data = this._data;
-    if (!data || !data.speaker_present) {
-      return html`${toolbar}<div class="empty"><p>Колонки Сбер не обнаружены.</p></div>`;
-    }
-    if (!data.available) {
-      return html`${toolbar}
-        <div class="empty warn">
-          <p>Колонка есть, но канал настроек недоступен.</p>
-          <p>Похоже, вход выполнен по SMS. Переавторизуйтесь через Сбер ID,
-            чтобы управлять настройками и эквалайзером.</p>
-        </div>`;
+    if (!data?.speaker_present || !data.available) {
+      return html`${toolbar}<div class="empty warn"><p>${t.noSettings}</p></div>`;
     }
     let devices = data.devices || [];
     if (this.serial) devices = devices.filter((d) => d.serial === this.serial);
     if (!devices.length) {
-      return html`${toolbar}<div class="empty"><p>Нет данных настроек колонки.</p></div>`;
+      return html`${toolbar}<div class="empty"><p>${t.noSettings}</p></div>`;
     }
     return html`
       ${toolbar}
@@ -343,6 +346,7 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
   }
 
   _renderDevice(device, specs) {
+    const t = deviceLabels(this.hass);
     const eq = specs.filter((s) => s.eq_group);
     const enabled = eq.find((s) => s.eq_role === "enabled");
     const preset = eq.find((s) => s.eq_role === "preset");
@@ -359,22 +363,23 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
         ${this.serial
           ? ""
           : html`<div class="card-header">
-              <span class="name">${device.name || device.product || "Колонка"}</span>
+              <span class="name">${device.name || device.product || this.t("voice.speakers")}</span>
               <span class="slug">${device.serial}</span>
             </div>`}
 
         ${eq.length
           ? html`
               <div class="section">
-                <div class="section-title">Эквалайзер</div>
+                <div class="section-title">${t.equalizer}</div>
                 ${enabled
                   ? html`<div class="row">
-                      <span>Включён</span>
+                      <span>${this.t("automation.enabled")}</span>
                       <button
+                        aria-label=${t.equalizer} aria-pressed=${String(enabled.state === "on")}
                         class="pill ${enabled.state === "on" ? "on" : ""}"
                         @click=${() => this._toggle(enabled.entity_id, enabled.state)}
                       >
-                        ${enabled.state === "on" ? "вкл" : "выкл"}
+                        ${enabled.state === "on" ? t.on : t.off}
                       </button>
                     </div>`
                   : ""}
@@ -383,6 +388,7 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
                       ${(preset.options || []).map(
                         (opt) => html`<button
                           class="chip ${opt === preset.state ? "active" : ""}"
+                          aria-pressed=${String(opt === preset.state)}
                           @click=${() => this._select(preset.entity_id, opt)}
                         >
                           ${opt}
@@ -391,13 +397,17 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
                     </div>`
                   : ""}
                 ${bands.length ? this._renderEq(bands) : ""}
+                ${preset && bands.length && device.serial ? html`
+                  <sberhome-eq-profiles .hass=${this.hass} .serial=${device.serial}
+                    .preset=${preset} .bands=${bands} .disabled=${!!this._writing || this._loading}
+                    @eq-restored=${this._load}></sberhome-eq-profiles>` : ""}
               </div>
             `
           : ""}
 
         ${others.length
           ? html`<div class="section">
-              <div class="section-title">Настройки</div>
+              <div class="section-title">${t.settings}</div>
               ${others.map((s) => this._renderOther(s))}
             </div>`
           : ""}
@@ -423,6 +433,7 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
               <input
                 class="eq-slider"
                 type="range"
+                aria-label=${b.name || this._fmtFreq(b.eq_frequency)}
                 .min=${min}
                 .max=${max}
                 .step=${b.step ?? 1}
@@ -439,14 +450,16 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
   }
 
   _renderOther(spec) {
+    const t = deviceLabels(this.hass);
     if (spec.platform === "switch") {
       return html`<div class="row">
         <span>${spec.name}</span>
         <button
           class="pill ${spec.state === "on" ? "on" : ""}"
+          aria-label=${spec.name} aria-pressed=${String(spec.state === "on")}
           @click=${() => this._toggle(spec.entity_id, spec.state)}
         >
-          ${spec.state === "on" ? "вкл" : "выкл"}
+          ${spec.state === "on" ? t.on : t.off}
         </button>
       </div>`;
     }
@@ -454,7 +467,7 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
       const titles = spec.option_titles || {};
       return html`<div class="row">
         <span>${spec.name}</span>
-        <select @change=${(e) => this._select(spec.entity_id, e.target.value)}>
+        <select aria-label=${spec.name} @change=${(e) => this._select(spec.entity_id, e.target.value)}>
           ${(spec.options || []).map(
             (opt) => html`<option value=${opt} ?selected=${opt === spec.state}>
               ${titles[opt] || opt}
@@ -469,6 +482,7 @@ export class SberhomeSpeakerSettings extends Localized(LitElement) {
         <div class="numctl">
           <input
             type="range"
+            aria-label=${spec.name}
             .min=${spec.min ?? 0}
             .max=${spec.max ?? 100}
             .step=${spec.step ?? 1}

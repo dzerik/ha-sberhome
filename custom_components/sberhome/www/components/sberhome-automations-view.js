@@ -15,6 +15,7 @@ const _q = _v ? `?v=${_v}` : "";
 const { Localized } = await import(`../i18n/index.js${_q}`);
 await Promise.all([
   import(`./sberhome-intents-view.js${_q}`),
+  import(`./sberhome-templates.js${_q}`),
   import(`./sberhome-listeners-view.js${_q}`),
   import(`./sberhome-tts-view.js${_q}`),
   import(`./sberhome-ttc-view.js${_q}`),
@@ -211,7 +212,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
   _renderSection() {
     return html`
       ${this._section === "intents"
-        ? html`<sberhome-intents-view
+        ? html`<sberhome-templates .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}
+            @draft=${ev => this.renderRoot.querySelector("sberhome-intents-view").openDraft(ev.detail)}
+          ></sberhome-templates>
+          <sberhome-intents-view
             .hass=${this.hass}
             .homes=${this.homes}
             .selectedHomeId=${this.selectedHomeId}

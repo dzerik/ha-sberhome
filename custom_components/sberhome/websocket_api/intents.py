@@ -9,7 +9,9 @@ Endpoints:
 - `sberhome/intents/create` — POST /scenario/v2/scenario
 - `sberhome/intents/update` — PUT /scenario/v2/scenario/{id}
 - `sberhome/intents/delete` — DELETE
-- `sberhome/intents/test` — execute_command (программный запуск)
+- `sberhome/intents/preview` — локальное сравнение состояний и фильтров слушателей
+- `sberhome/intents/control` — подтверждённая команда исполнения или автозапуска
+- `sberhome/intents/test` — устаревшая команда реального запуска, требует confirmed
 - `sberhome/intents/schema` — registry schema для динамической формы
 - `sberhome/intents/devices_for_picker` — устройства для UI device-picker'а,
   фильтр по category, БЕЗ HA enabled_device_ids фильтра
@@ -21,14 +23,19 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 
-from ..action_errors import async_error_message
+from ..action_errors import async_error_message, async_translate_cloud_errors
+from ..aiosber.exceptions import ApiError
+from ..const import DOMAIN
 from ..intents import (
     IntentService,
     IntentSpec,
     schema_dict,
 )
+from ..intents.preview import preview_intent
+from ..intents.service import IntentHistory
 from ..sbermap import resolve_device_category
 from ._common import get_coordinator
 
@@ -43,7 +50,12 @@ def _service(hass: HomeAssistant) -> IntentService | None:
 # ---------------------------------------------------------------------------
 
 
-@websocket_api.websocket_command({vol.Required("type"): "sberhome/intents/list"})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "sberhome/intents/list",
+        vol.Optional("include_history", default=False): bool,
+    }
+)
 @websocket_api.async_response
 async def ws_list_intents(
     hass: HomeAssistant,
@@ -55,11 +67,26 @@ async def ws_list_intents(
         connection.send_error(msg["id"], "not_loaded", "Integration not loaded")
         return
     try:
-        specs = await service.list_intents()
+        history = IntentHistory() if msg.get("include_history") else None
+        specs = await service.list_intents(history)
     except Exception as err:
         connection.send_error(msg["id"], "fetch_failed", str(err))
         return
-    connection.send_result(msg["id"], {"intents": [s.to_dict() for s in specs]})
+    result: dict[str, Any] = {"intents": [_panel_spec(s) for s in specs]}
+    if history is not None:
+        result.update(history=history.rows, history_unavailable=history.unavailable)
+    connection.send_result(msg["id"], result)
+
+
+def _panel_spec(spec: IntentSpec) -> dict[str, Any]:
+    """Only expose extras which the editor needs to round-trip, never cloud metadata."""
+    return {
+        **spec.to_dict(),
+        "raw_extras": {
+            key: spec.raw_extras[key] for key in ("timezone", "image") if key in spec.raw_extras
+        },
+        "faulty": bool(spec.raw_extras.get("is_faulty")),
+    }
 
 
 @websocket_api.websocket_command(
@@ -87,7 +114,7 @@ async def ws_get_intent(
     if spec is None:
         connection.send_error(msg["id"], "not_found", f"Intent {intent_id} not found")
         return
-    connection.send_result(msg["id"], spec.to_dict())
+    connection.send_result(msg["id"], _panel_spec(spec))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "sberhome/intents/schema"})
@@ -202,10 +229,98 @@ async def ws_delete_intent(
     connection.send_result(msg["id"], {"success": True})
 
 
+# An open tab from an older release can still show the misleading "test event" label.
+# Reject its unconfirmed command before any cloud request.
+_CONFIRMED = vol.All(bool, vol.Equal(True))
+_SCENARIO_ID = vol.All(str, vol.Match(r"^[A-Za-z0-9_-]{1,128}\Z"))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "sberhome/intents/preview",
+        vol.Required("spec"): {
+            vol.Required("id"): _SCENARIO_ID,
+            vol.Required("name"): str,
+            vol.Required("home_id"): vol.Any(str, None),
+            vol.Required("phrases"): [str],
+            vol.Required("triggers"): [dict],
+        },
+    }
+)
+@callback
+def ws_preview_intent(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The displayed snapshot is current even just after a save, before the next poll."""
+    coord = get_coordinator(hass)
+    if coord is None:
+        connection.send_error(msg["id"], "not_loaded", "Integration not loaded")
+        return
+    try:
+        spec = IntentSpec.from_dict(msg["spec"])
+        result = preview_intent(spec, coord.devices, coord.listener_registry)
+    except (AttributeError, TypeError, ValueError):
+        connection.send_error(msg["id"], "invalid_format", "Invalid scenario conditions")
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "sberhome/intents/control",
+        vol.Required("intent_id"): _SCENARIO_ID,
+        vol.Required("home_id"): vol.Any(str, None),
+        vol.Required("operation"): vol.In(("run", "stop", "cancel", "enable", "disable")),
+        vol.Required("confirmed"): _CONFIRMED,
+    }
+)
+@websocket_api.async_response
+async def ws_control_intent(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Check current identity and availability before sending exactly one control."""
+    coord = get_coordinator(hass)
+    if coord is None:
+        connection.send_error(msg["id"], "not_loaded", "Integration not loaded")
+        return
+    scenario_id, op = msg["intent_id"], msg["operation"]
+    try:
+        async with async_translate_cloud_errors(coord, refresh_scenarios=True):
+            current = await coord.client.scenarios.get(scenario_id)
+            if (
+                current.id != scenario_id
+                or (current.home_id or None) != msg["home_id"]
+                or (current.is_faulty and op in ("run", "enable"))
+                or (op == "cancel" and current.is_active is False)
+            ):
+                connection.send_error(msg["id"], "unavailable", "Scenario unavailable")
+                return
+            if op == "run":
+                await coord.async_execute_scenario(scenario_id)
+            elif op == "stop":
+                await coord.async_stop_scenario(scenario_id)
+            elif op == "cancel":
+                try:
+                    await coord.async_cancel_scenario(scenario_id)
+                except ApiError as err:
+                    if err.status_code != 409:
+                        raise
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN, translation_key="scenario_cancel_not_allowed"
+                    ) from err
+            else:
+                await coord.async_set_scenario_active(scenario_id, op == "enable")
+    except Exception as err:
+        connection.send_error(msg["id"], "control_failed", await async_error_message(hass, err))
+        return
+    connection.send_result(msg["id"], {"success": True})
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "sberhome/intents/test",
-        vol.Required("intent_id"): str,
+        vol.Required("intent_id"): _SCENARIO_ID,
+        vol.Required("confirmed"): _CONFIRMED,
     }
 )
 @websocket_api.async_response
@@ -214,7 +329,7 @@ async def ws_test_intent(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Программный запуск сценария (как «Test now» кнопка в UI)."""
+    """Совместимость со старыми клиентами после подтверждения реального запуска."""
     service = _service(hass)
     if service is None:
         connection.send_error(msg["id"], "not_loaded", "Integration not loaded")

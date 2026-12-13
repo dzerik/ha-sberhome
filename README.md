@@ -40,6 +40,10 @@ serial), а панель/карточка SberBoom показывает эква
 «Ограничения для детей/всех», «Детский профиль в музыке»); gateway-зеркала
 (`sensor`/`binary_sensor`) — только для чтения.
 
+## Сценарии и настройка дома
+
+В панели 6.9 доступны журнал, проверка условий без запуска, копии сценариев и мастер автоматизаций. Для продолжения сценария в HA можно также установить [шаблон](blueprints/automation/scenario_actions.yaml). В [справочнике](USAGE.md#шаблоны-и-продолжение-в-ha) описаны сопоставление комнат и пространств, настройка нескольких колонок и локальные профили эквалайзера.
+
 ## Благодарности
 
 Отдельная благодарность проекту
@@ -347,91 +351,46 @@ Zigbee/Matter readiness + position select + LED-индикатор. У «Сбе�
 
 ## Что нового в 4.x — examples
 
-### 🎙️ Voice intents — bidirectional bridge с Sber-сценариями
+### Сценарии Сбера и автоматизации Home Assistant
 
-Главная фича 4.x: **двустороннее управление Sber-сценариями из HA + ловля
-голосовых команд через Sber-колонку как HA event'ы**. Не нужно мобильное
-приложение «Салют!» для типичных сценариев — вся работа из вкладки
-«Voice Intents» в SberHome panel.
+Откройте **SberHome → Автоматизации → Сценарии**. В панели можно создавать, редактировать и дублировать сценарии, управлять автозапуском и смотреть журнал выбранного дома.
 
-#### Что умеет
+- **Запустить в Салюте** (▶) после подтверждения вызывает реальный `POST /scenario/v2/scenario/{id}/run`. Сработают облачные действия, в том числе управление устройствами. Также могут запуститься связанные автоматизации Home Assistant.
+- **Проверить без запуска** в меню сценария сравнивает условия с локальными данными и показывает возможные совпадения со слушателями. Проверка не отправляет команды и события.
+- **Продолжить в Home Assistant** готовит YAML автоматизации для выбранного сценария и действия. Поддерживаются свет, сцены, скрипты и музыка на колонке или стереопаре SBoom.
 
-- **Создавать / редактировать / удалять Sber-сценарии прямо из HA UI.**
-  Schema-driven форма: имя + триггеры (голосовые фразы / расписание /
-  состояние устройства) + actions (TTS / команда устройству /
-  команда ассистенту текстом на колонку / включить-выключить другой
-  сценарий / SMS / push / HA-event-only).
-- **Запустить сценарий по кнопке** (▶ Test) — реальный программный run
-  через `POST /scenario/v2/scenario/{id}/run` (то же что кнопка
-  «Запустить действие» в Sber-приложении). Колонка озвучит TTS,
-  выполнит device-команду, и т.п.
-- **Ловить срабатывания** через `sberhome_intent` HA event — для любого
-  Sber-сценария (включая созданные руками в мобилке). Без виртуальных
-  кнопок-посредников: подписан на `scenario_widgets` WS-топик,
-  получает push при каждом срабатывании, дёргает `/scenario/v2/event`
-  для metadata, fire'ит HA event.
-- **Picker колонок не ограничен HA enabled-set**. При выборе устройства
-  для TTS-action виден весь Sber-side list (даже колонки не подключённые
-  в HA через picker) — Sber выполнит сценарий в облаке, HA-import не
-  нужен.
-- **Live `last_fired_at`**. В UI видно когда последний раз сценарий
-  сработал, обновляется real-time через event-bus subscription.
-- **Forward-compat для незнакомых Sber-actions** (новые task types,
-  RegimeCommand и т.п.) — UI помечает «sber-only» и сохраняет
-  raw_extras при update без потерь.
+[Управление, журнал и копирование сценариев](USAGE.md#сценарии) описаны в справочнике.
 
-#### Где найти в HA UI
+#### Голосовая команда запускает автоматизацию
 
-```
-HA → SberHome (sidebar) → вкладка Voice Intents
-┌────────────────────────────────────────────────────────────┐
-│ Воice Intents                          [+ Новый intent]    │
-├────────────────────────────────────────────────────────────┤
-│ Утренний кофе                          🔥 2 мин назад      │
-│ «утренний кофе», «сделай кофе»                             │
-│ tts                          [▶ Test] [✎] [🗑]             │
-├────────────────────────────────────────────────────────────┤
-│ Холодно                                ── Sber-only ──     │
-│ «Холодно»                                                  │
-│ trigger_notify              [▶ Test] [✎] [🗑]              │
-└────────────────────────────────────────────────────────────┘
-```
-
-#### Use-case: голосовая команда → HA автоматизация
+Пример для редактора одной автоматизации в режиме YAML. Замените идентификатор сценария и сущность света своими.
 
 ```yaml
-# automations.yaml — сценарий «Маркер один» создан в Sber-приложении
-# или через нашу UI-вкладку (с любыми actions: TTS, push, ничего)
-automation:
-  - alias: HA reacts to Sber voice intent
-    trigger:
-      - platform: event
-        event_type: sberhome_intent
-        event_data:
-          name: "Маркер один"
-    action:
-      - service: notify.persistent_notification
-        data:
-          message: "Sber-сценарий «{{ trigger.event.data.name }}» сработал!"
-          title: Voice intent caught
+alias: "Включить свет по голосовой команде"
+triggers:
+  - trigger: event
+    event_type: sberhome_intent
+    event_data:
+      source: sber_only
+      scenario_id: "sc-1"
+      type: SUCCESS
+      trigger_type: PHRASES
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.living_room
+mode: single
 ```
 
-Payload event'а: `{name, scenario_id, event_time, type, account_id, simulated}`.
-
-`simulated: true` маркирует HA-side test-симуляции — реальные срабатывания
-от голоса колонки имеют `simulated: false` (или поле отсутствует).
-
-Latency end-to-end (произнесение фразы → trigger в HA): **~300-500 мс**.
+Фильтр `source: sber_only` исключает повторные события от слушателей. Для всех успешных запусков, включая ручные, удалите строку `trigger_type: PHRASES`. [Поля события и примеры](USAGE.md#ha-events--sberhome_intent).
 
 #### Use-case: HA-автоматизация → колонка озвучивает текст
 
 Нет прямого «say arbitrary text» REST-API в Sber Gateway, но есть
 работающий путь через named-сценарий:
 
-1. В UI вкладке **Voice Intents** создаёшь intent например «уведомление
-   о температуре»: action = TTS «Включаю обогрев», device = SberBoom Home.
-2. В HA-автоматизации триггеришь Sber-сценарий через `sberhome.run_scenario`
-   service (запускает через REST). Колонка озвучит фразу.
+1. В разделе **Сценарии** создайте сценарий «Уведомление о температуре». Выберите действие озвучки текста «Включаю обогрев» и нужную колонку.
+2. В автоматизации вызовите `button.press` для кнопки запуска этого сценария. Колонка озвучит фразу.
 
 ```yaml
 automation:
@@ -494,8 +453,11 @@ automation:
 #### WS-эндпоинты (для custom panel/cards)
 
 ```javascript
-// Список intent'ов
-await hass.callWS({ type: "sberhome/intents/list" });
+// Список сценариев с журналом запусков
+const { intents, history } = await hass.callWS({
+  type: "sberhome/intents/list",
+  include_history: true
+});
 
 // Schema для динамической UI-формы (action types + fields)
 await hass.callWS({ type: "sberhome/intents/schema" });
@@ -506,7 +468,7 @@ await hass.callWS({
   category: "sber_speaker"
 });
 
-// Create / update / delete / get / test
+// Создание сценария в облаке
 await hass.callWS({
   type: "sberhome/intents/create",
   spec: {
@@ -517,11 +479,18 @@ await hass.callWS({
     }}]
   }
 });
-await hass.callWS({
-  type: "sberhome/intents/test",
-  intent_id: "sc-1"
-});
+// Локальная проверка выбранного сценария из списка
+const selected = intents.find((item) => item.id === "sc-1");
+if (selected) {
+  const { id, name, home_id, phrases, triggers } = selected;
+  await hass.callWS({
+    type: "sberhome/intents/preview",
+    spec: { id, name, home_id, phrases, triggers }
+  });
+}
 ```
+
+Команда `sberhome/intents/control` принимает `intent_id`, `home_id`, `operation` (`run`, `stop`, `cancel`, `enable`, `disable`) и требует явного `confirmed: true`. Устаревшая команда `sberhome/intents/test` также требует подтверждения и по-прежнему запускает реальные действия. После обновления перезагрузите страницу панели.
 
 #### Расширяемость (для разработчиков)
 
@@ -1153,6 +1122,8 @@ automation:
       platform: event
       event_type: sberhome_intent
       event_data:
+        source: listener
+        type: SUCCESS
         slug: morning_time
     action: ...
 ```
@@ -1198,7 +1169,6 @@ sberhome:
       enabled: true
       description: "Утренний сценарий"     # optional
       actions:
-        - type: ha_event_only              # просто fire HA-event sberhome_intent
         - type: tts                        # озвучивание через колонки
           phrase: "Доброе утро!"
           device_ids: ["speaker-id-1"]
@@ -1214,7 +1184,9 @@ sberhome:
       home: "Дача"                         # сценарий пойдёт в дом «Дача»
       phrases: ["спокойной ночи"]
       actions:
-        - type: ha_event_only
+        - type: tts
+          phrase: "Спокойной ночи!"
+          device_ids: ["speaker-id-2"]
 ```
 
 **Указание дома** (v5.3.0+):
@@ -1255,7 +1227,9 @@ Developer Tools → Services, без перезапуска HA. Он переч�
     platform: event
     event_type: sberhome_intent
     event_data:
-      name: "Доброе утро"
+      source: sber_only
+      type: SUCCESS
+      scenario_id: "sc-1"
       trigger_type: PHRASES     # только голосовое срабатывание
   action:
     - service: light.turn_on
@@ -1266,7 +1240,9 @@ Developer Tools → Services, без перезапуска HA. Он переч�
 **Payload `sberhome_intent` event** (что приходит из Sber):
 
 - `name` — имя сценария.
-- `scenario_id` — UUID сценария (`object_id`).
+- `scenario_id` — идентификатор сценария (`object_id`).
+- `source` — `sber_only` для базового события или `listener` для слушателя.
+- `slug` — идентификатор слушателя или `null` в базовом событии.
 - `event_time` — ISO-8601 UTC с микросекундами.
 - `type` — `SUCCESS` / `ERROR` / `CANCELLED`.
 - `trigger_type` — `PHRASES` (голос) / `TIME` (расписание) /
@@ -1281,9 +1257,9 @@ Developer Tools → Services, без перезапуска HA. Он переч�
 > **Sber API не передаёт распознанный STT-текст** (что именно сказал
 > пользователь). Доступен только сам факт срабатывания + тип триггера.
 > Чтобы различать «доброе утро» от «проснуться» — создавайте отдельные
-> intent'ы под каждую фразу: HA-automation фильтрует по `name`.
+> сценарии под каждую фразу и фильтруйте по `scenario_id`.
 
-Поддерживаемые action-типы: `ha_event_only`, `tts`, `device_command`,
+Для создания нужен хотя бы один облачный шаг. В панели доступны `tts`, `device_command`,
 `trigger_notify`, `speaker_text`, `scenario_status`, `sms` и
 `regime_command` (6.4.0b1+). Последний позволяет редактировать список команд
 ассистенту для утра, вечера и ночи: период, колонку и текст. На каждый период

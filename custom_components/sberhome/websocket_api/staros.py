@@ -15,6 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
+from ..aiosber.exceptions import SberError
 from ..const import DOMAIN
 from ._common import get_coordinator
 
@@ -43,6 +44,7 @@ def _spec_to_dict(spec: Any, entity_id: str | None) -> dict[str, Any]:
         "eq_role": spec.eq_role,
         "eq_band_index": spec.eq_band_index,
         "eq_frequency": spec.eq_frequency,
+        "eq_user_bands": spec.eq_user_bands,
     }
 
 
@@ -83,6 +85,40 @@ def ws_staros_list(
             "settings": settings,
         },
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "sberhome/staros/restore_equalizer",
+        vol.Required("serial"): str,
+        vol.Required("group"): str,
+        vol.Required("frequencies"): [vol.Any(int, None)],
+        vol.Required("levels"): [vol.Any(float, int)],
+        vol.Required("expected"): [vol.Any(float, int)],
+    }
+)
+@websocket_api.async_response
+async def ws_staros_restore_equalizer(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Apply a saved manual EQ to the exact device and band layout previewed."""
+    coord = get_coordinator(hass)
+    if coord is None:
+        connection.send_error(msg["id"], "not_loaded", "Integration not loaded")
+        return
+    try:
+        await coord.async_restore_staros_equalizer(
+            msg["serial"], msg["group"], msg["frequencies"], msg["levels"], msg["expected"]
+        )
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_curve", "Check equalizer settings again")
+        return
+    except SberError:
+        connection.send_error(msg["id"], "write_failed", "Could not apply equalizer settings")
+        return
+    connection.send_result(msg["id"], {"success": True})
 
 
 @websocket_api.websocket_command(

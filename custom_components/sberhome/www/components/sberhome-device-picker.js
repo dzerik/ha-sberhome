@@ -9,6 +9,8 @@ import { LitElement, html, css } from "../lit-base.js";
 import { listStyles, panelBase, searchField } from "../panel-ui.js";
 
 const { Localized, speakerLabel } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+const { deviceLabels } = await import(`../i18n/device-tools.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-device-tools.js${new URL(import.meta.url).search}`);
 
 const IMG_BASE = "https://img.iot.sberdevices.ru";
 
@@ -131,12 +133,17 @@ class SberHomeDevicePicker extends Localized(LitElement) {
       }
       tr:hover { background: var(--secondary-background-color); }
       td.disabled { opacity: 0.5; }
-      a.device-link {
+      .device-link {
+        background: transparent;
+        border: none;
+        padding: 4px 0;
+        text-align: start;
+        overflow-wrap: anywhere;
         color: var(--primary-color);
         cursor: pointer;
         text-decoration: none;
       }
-      a.device-link:hover { text-decoration: underline; }
+      .device-link:hover { text-decoration: underline; }
       .badge {
         display: inline-block; padding: 2px 8px; border-radius: 4px;
         font-size: 12px; background: var(--secondary-background-color);
@@ -279,10 +286,7 @@ class SberHomeDevicePicker extends Localized(LitElement) {
           margin-right: 4px;
           font-weight: 500;
         }
-        .cell-room::before { content: "комната"; }
-        .cell-group::before { content: "группы"; }
-        .cell-cat::before { content: "категория"; }
-        .cell-status::before { content: "статус"; }
+        td[data-label]::before { content: attr(data-label); }
         .cell-room,
         .cell-cat,
         .cell-status {
@@ -331,6 +335,7 @@ class SberHomeDevicePicker extends Localized(LitElement) {
   }
 
   render() {
+    const t = deviceLabels(this.hass);
     const list = this._filtered();
     const enabledCount = list.filter((d) => d.enabled).length;
     const categories = this._uniqueCategories();
@@ -344,6 +349,7 @@ class SberHomeDevicePicker extends Localized(LitElement) {
         </select>
         <span class="counter">${this.t("picker.enabled", { n: enabledCount })}</span>
       </div>
+      <sberhome-device-tools .hass=${this.hass} .devices=${list}></sberhome-device-tools>
 
       ${list.length === 0
         ? html`<div class="empty">${this.t("picker.empty")}</div>`
@@ -352,11 +358,11 @@ class SberHomeDevicePicker extends Localized(LitElement) {
               <thead>
                 <tr>
                   <th style="width:56px"></th>
-                  <th>Имя</th>
-                  <th>Комната Sber</th>
-                  <th>Группы</th>
-                  <th>Категория</th>
-                  <th>Статус</th>
+                  <th>${t.name}</th>
+                  <th>${t.room} Sber</th>
+                  <th>${t.groups}</th>
+                  <th>${t.category}</th>
+                  <th>${t.status}</th>
                 </tr>
               </thead>
               <tbody>
@@ -369,9 +375,7 @@ class SberHomeDevicePicker extends Localized(LitElement) {
                   ]
                     .filter(Boolean)
                     .join(" ");
-                  const rowTitle = unsupported
-                    ? "Категория устройства не поддерживается интеграцией"
-                    : "Клик — настройка подключения и пространства";
+                  const rowTitle = unsupported ? t.unsupported : t.settings;
                   return html`
                     <tr
                       class=${rowClasses}
@@ -380,31 +384,31 @@ class SberHomeDevicePicker extends Localized(LitElement) {
                     >
                       <td class="icon-cell cell-icon">${this._renderDeviceIcon(d)}</td>
                       <td class="cell-name">
-                        <a class="device-link">${this._deviceName(d)}</a>
+                        <button class="device-link" type="button">${this._deviceName(d)}</button>
                       </td>
-                      <td class="cell-room">
+                      <td class="cell-room" data-label=${t.room}>
                         ${d.room_name
                           ? html`<span class="badge room">${d.room_name}</span>`
                           : html`<span style="color:var(--secondary-text-color)">—</span>`}
                       </td>
-                      <td class="cell-group">
+                      <td class="cell-group" data-label=${t.groups}>
                         ${d.groups && d.groups.length
                           ? d.groups.map(
                               (g) => html`<span class="badge group">${g.name}</span> `,
                             )
                           : html`<span style="color:var(--secondary-text-color)">—</span>`}
                       </td>
-                      <td class="cell-cat">
+                      <td class="cell-cat" data-label=${t.category}>
                         <span class="badge ${d.category ? "" : "unknown"}">
                           ${this._categoryName(d.category) || "unknown"}
                         </span>
                       </td>
-                      <td class="cell-status">
+                      <td class="cell-status" data-label=${t.status}>
                         ${unsupported
-                          ? html`<span class="badge unsupported">не поддерживается</span>`
+                          ? html`<span class="badge unsupported">${t.unsupported}</span>`
                           : d.enabled
-                            ? html`<span class="badge room">${d.entity_count} entities</span>`
-                            : html`<span class="badge off">отключено</span>`}
+                            ? html`<span class="badge room">${t.entities} · ${d.entity_count ?? 0}</span>`
+                            : html`<span class="badge off">${t.disconnected}</span>`}
                       </td>
                     </tr>
                   `;

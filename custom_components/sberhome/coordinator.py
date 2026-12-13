@@ -16,6 +16,7 @@ import contextlib
 import contextvars
 import dataclasses
 import inspect
+import math
 import time
 from collections.abc import Callable
 from datetime import timedelta
@@ -1333,6 +1334,11 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _synthetic_equalizer_entities(self, product: str, serial: str) -> list[StarosSettingEntity]:
         """Синтетический эквалайзер, сохраняя полосы/enabled с прошлого опроса."""
         prev = self.staros_settings_entities.get(serial, [])
+        # A previous manual edit or a restore is more accurate than reconstructing
+        # the user's curve from the currently displayed factory preset.
+        known = [s for s in prev if s.product == product and s.eq_group == "equalizer"]
+        if any(s.eq_user_bands for s in known):
+            return known
         bands: list[float] = []
         enabled = True
         for e in sorted(
@@ -1387,8 +1393,66 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ]
         self._async_apply_push_data(self.data)
 
+    async def async_restore_staros_equalizer(
+        self,
+        serial: str,
+        group: str,
+        frequencies: list[int | None],
+        levels: list[float],
+        expected: list[float],
+    ) -> None:
+        """Restore one compatible personal curve, without any intermediate writes."""
+        async with self._equalizer_lock:
+            specs = [
+                s for s in self.staros_settings_entities.get(serial, []) if s.eq_group == group
+            ]
+            selector = next((s for s in specs if s.eq_role == "preset"), None)
+            bands = sorted(
+                (s for s in specs if s.eq_role == "band"), key=lambda s: s.eq_band_index or 0
+            )
+            if (
+                self._staros_api is None
+                or selector is None
+                or not levels
+                or len(bands) != len(levels)
+                or frequencies != [s.eq_frequency for s in bands]
+                or tuple(expected) != (selector.eq_user_bands or tuple(s.state for s in bands))
+            ):
+                raise ValueError("Equalizer settings changed")
+            if selector.product.lower() == "stereopair":
+                parents = [uid for uid, dto in self.devices.items() if dto.serial_number == serial]
+                if (
+                    len(parents) != 1
+                    or parents[0] not in self.stereo_pairs
+                    or not self.stereo_pairs[parents[0]].pair_id
+                ):
+                    raise ValueError("Stereo pair changed")
+            for index, (band, level) in enumerate(zip(bands, levels, strict=True)):
+                low, high, step = band.min_value, band.max_value, band.step
+                if (
+                    band.eq_band_index != index
+                    or isinstance(level, bool)
+                    or not math.isfinite(level)
+                    or low is None
+                    or high is None
+                    or not low <= level <= high
+                    or not step
+                    or step < 0
+                    or not math.isclose((level - low) / step, round((level - low) / step))
+                ):
+                    raise ValueError("Invalid equalizer level")
+            await self._write_staros_equalizer(
+                serial, selector.product, selector.node_id, EQ_PRESET_MANUAL, restore=tuple(levels)
+            )
+
     async def _write_staros_equalizer(
-        self, serial: str, product: str, node_id: str, value: Any
+        self,
+        serial: str,
+        product: str,
+        node_id: str,
+        value: Any,
+        *,
+        restore: tuple[float, ...] | None = None,
     ) -> None:
         """Собрать полный объект эквалайзера из состояний набора + записать.
 
@@ -1425,6 +1489,8 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         elif changed.eq_role == "preset":
             preset = str(value)
             if preset == EQ_PRESET_MANUAL:
+                if restore is not None:
+                    user_bands = restore
                 preset_bands = user_bands
             else:
                 preset_bands = presets.get(preset) or equalizer_preset_bands(preset)
@@ -1440,7 +1506,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # A manual edit starts from the displayed curve. Switching presets or
         # toggling EQ must send the stored personal curve back unchanged.
         displayed = tuple(bands[i] for i in sorted(bands))
-        if changed.eq_role == "band" and user_bands is not None:
+        if changed.eq_role == "band":
             user_bands = displayed
         # На сервер пресет уходит как строковый ключ; «Вручную» → "user".
         server_preset = "user" if preset in (None, EQ_PRESET_MANUAL) else preset

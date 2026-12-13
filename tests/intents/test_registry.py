@@ -192,3 +192,23 @@ def test_default_actions_have_stable_metadata(action_type):
     assert reg is not None
     assert reg.type == action_type
     assert reg.ui_label  # не пустой
+
+
+def test_device_command_accepts_a_mix_of_legacy_and_wrapped_values_in_copies():
+    """A copied scenario can contain both old and current command formats."""
+    reg = get_action("device_command")
+    assert reg.encode({"device_id": "lamp", "attributes": []}) == []
+    state = {"type": "BOOL", "key": "on_off", "bool_value": True}
+    legacy = {"type": "INTEGER", "key": "brightness", "integer_value": "50"}
+    wrapped = {"state": state, "mode": "INVERT", "relative": True}
+    task = {
+        "type": "DEVICE_COMMAND",
+        "device_command_data": {"device_id": "lamp", "desired_state": [legacy, wrapped]},
+    }
+    decoded, _ = reg.decode([task])
+    assert decoded.data["attributes"] == [legacy, {**state, "_mode": "INVERT"}]
+    tasks = reg.encode({"device_id": "lamp", "attributes": [None, wrapped, legacy]})
+    assert tasks[0]["device_command_data"]["desired_state"] == [
+        wrapped,
+        {"state": legacy, "mode": "RANGE_SET", "relative": False},
+    ]

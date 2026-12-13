@@ -50,7 +50,12 @@ def _prepare_speaker_script(tmp_path: Path) -> None:
     shutil.copyfile(
         BASE / "www/components/sberhome-speaker-settings.js", tmp_path / "components/speaker.js"
     )
-    for name in ("index.js", "dicts.js"):
+    shutil.copyfile(
+        BASE / "www/components/sberhome-eq-profiles.js",
+        tmp_path / "components/sberhome-eq-profiles.js",
+    )
+    shutil.copyfile(BASE / "www/panel-ui.js", tmp_path / "panel-ui.js")
+    for name in ("index.js", "dicts.js", "device-tools.js"):
         shutil.copyfile(BASE / "www/i18n" / name, tmp_path / "i18n" / name)
     (tmp_path / "lit-base.js").write_text(
         "export class LitElement { connectedCallback() {} disconnectedCallback() {} dispatchEvent(e) { this.event = e; } }\n"

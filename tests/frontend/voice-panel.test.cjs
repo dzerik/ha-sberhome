@@ -684,3 +684,219 @@ test("the localized upload button opens the audio file chooser", async (t) => {
   ]);
   assert.equal(await picker.element().getAttribute("accept"), "audio/*");
 });
+
+async function openScenarios(t) {
+  const page = await openPanel(t, { viewport: { width: 320, height: 740 } });
+  await page.evaluate(async () => {
+    await import("/custom_components/sberhome/www/components/sberhome-intent-modal.js?v=fixture");
+    window.original = {
+      id: "scenario-1", home_id: "home-1", name: "Утро", enabled: true, is_ha_managed: false,
+      description: "🤖 HA-managed (sberhome): slug=morning", raw_extras: {timezone: "Asia/Omsk"},
+      phrases: ["Доброе утро"], triggers: [], last_fired_at: "2026-01-02T00:00:00Z",
+      actions: [{type: "FUTURE", unknown: true, data: {raw: {type:"FUTURE", custom: [1, 2]}}}],
+    };
+    window.view = document.createElement("sberhome-intents-view");
+    view.homes = [{id: "home-1", name: "Home"}, {id: "home-2", name: "Cottage"}];
+    view.selectedHomeId = "home-1";
+    view.hass = {
+      ...panel.hass, language: "ru",
+      states: {
+        "light.lamp": {state: "off"},
+        "scene.evening": {state: "unknown"},
+        "script.bed": {state: "off"},
+        "media_player.pair": {state: "playing", attributes: {friendly_name: "Музыка", pair_id: "wire-id"}},
+        "media_player.left": {state: "idle", attributes: {friendly_name: "Левая"}},
+        "media_player.tv": {state: "idle"},
+      },
+      entities: {
+        "media_player.pair": {platform: "sboom_ha", device_id: "ha-pair"},
+        "media_player.left": {platform: "sboom_ha", device_id: "ha-left"},
+        "media_player.tv": {platform: "other", device_id: "ha-tv"},
+      },
+      services: {sboom_ha: {play_music: {}}},
+      async callWS(request) {
+        calls.push(request);
+        if (request.type === "sberhome/intents/list") return {
+          intents: [original, {...original, id: "broken", name: "Сбой", enabled: false, faulty: true}],
+          history: [
+            {home_id: "home-1", name: "Утро", trigger_type: "PHRASES", event_time: original.last_fired_at},
+            {home_id: "home-2", name: "Дача", trigger_type: "TIME", event_time: original.last_fired_at},
+          ],
+        };
+        if (request.type === "sberhome/intents/preview") return {
+          conditions: [{type:"device", device:"Свет", key:"on_off", actual:false, operator:"EQUAL", expected:true, match:false}],
+          listeners: [{trigger_type:"PHRASES", slugs:["morning_listener"]}],
+        };
+        return {};
+      },
+    };
+    panel.replaceWith(view);
+  });
+  await page.getByRole("button", {name: "Управление сценарием · Утро"}).waitFor();
+  return page;
+}
+
+const scenarioButton = (page, name) => page.getByRole("button", { name, exact: true });
+const scenarioCalls = (page, suffix) => page.evaluate((suffix) =>
+  calls.filter((entry) => entry.type === "sberhome/intents/" + suffix), suffix);
+
+test("scenario preview, history and confirmation stay separate from cloud control", async (t) => {
+  const page = await openScenarios(t);
+  await page.locator("summary").click();
+  assert.match(await page.locator("details").innerText(), /Голосовые фразы/);
+  assert.doesNotMatch(await page.locator("details").innerText(), /Дача/);
+  await page.evaluate(() => { view.selectedHomeId = "home-2"; });
+  await page.getByText("Дача", { exact: true }).waitFor();
+  await page.evaluate(() => { view.selectedHomeId = "home-1"; });
+  await scenarioButton(page, "Управление сценарием · Утро").click();
+  await scenarioButton(page, "Проверить без запуска").click();
+  await page.getByText(/morning_listener/).waitFor();
+  assert.match(await page.getByRole("dialog").innerText(), /Не совпадает/);
+  assert.equal((await scenarioCalls(page, "preview")).length, 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await scenarioButton(page, "Запустить в Салюте · Сбой").isDisabled(), true);
+  await scenarioButton(page, "Запустить в Салюте · Утро").click();
+  assert.match(await page.getByRole("dialog").innerText(), /Могут включиться устройства/);
+  await scenarioButton(page, "Отмена").click();
+  assert.deepEqual(await scenarioCalls(page, "control"), []);
+  assert.deepEqual(await scenarioCalls(page, "test"), []);
+  await scenarioButton(page, "Запустить в Салюте · Утро").click();
+  await scenarioButton(page, "Запустить в Салюте").click();
+  for (const label of ["Остановить выполнение", "Отменить ожидающий запуск", "Выключить автозапуск"]) {
+    await scenarioButton(page, "Управление сценарием · Утро").click();
+    await scenarioButton(page, label).click();
+    await page.locator("dialog footer button.primary").click();
+  }
+  assert.deepEqual(await scenarioCalls(page, "control"), ["run","stop","cancel","disable"].map(operation => ({
+    type: "sberhome/intents/control", intent_id:"scenario-1", home_id:"home-1", operation, confirmed:true,
+  })));
+});
+
+test("scenario duplicate is a disabled, unowned draft with opaque actions", async (t) => {
+  const page = await openScenarios(t);
+  await scenarioButton(page, "Управление сценарием · Утро").click();
+  await scenarioButton(page, "Дублировать в черновик").click();
+  const draft = page.locator("sberhome-intent-modal");
+  await draft.waitFor();
+  assert.deepEqual(await scenarioCalls(page, "create"), []);
+  assert.equal(await draft.locator("#enabled").isChecked(), false);
+  await draft.locator("#scenario-name").fill("Копия");
+  await scenarioButton(page, "Создать").click();
+  const [request] = await scenarioCalls(page, "create");
+  assert.deepEqual(request.spec, {
+    name: "Копия", phrases:["Доброе утро"], triggers:[], enabled:false,
+    home_id:"home-1", raw_extras:{timezone:"Asia/Omsk"},
+    actions: await page.evaluate(() => original.actions),
+  });
+  assert.equal(await page.evaluate(() => original.name), "Утро");
+  assert.deepEqual(await scenarioCalls(page, "update"), []);
+});
+
+test("scenario HA continuation generates one explicit target including a local stereo pair", async (t) => {
+  const page = await openScenarios(t);
+  await scenarioButton(page, "Управление сценарием · Утро").click();
+  await scenarioButton(page, "Продолжить в Home Assistant").click();
+  const wizard = page.locator("sberhome-intent-automation");
+  const kind = wizard.locator("select").first();
+  const target = wizard.locator("select").last();
+  const yaml = () => wizard.locator("sberhome-json-block").evaluate((block) => block.text);
+  for (const id of ["light.lamp", "scene.evening", "script.bed"]) {
+    const domain = id.split(".")[0];
+    await kind.selectOption(domain);
+    await target.selectOption(id);
+    const doc = await yaml();
+    assert.ok(doc.includes("action: " + domain + ".turn_on"));
+    assert.ok(doc.includes("entity_id: " + JSON.stringify(id)));
+    assert.doesNotMatch(doc, /trigger_type/);
+  }
+  await wizard.getByRole("checkbox").check();
+  await kind.selectOption("music");
+  assert.doesNotMatch(await target.innerText(), /media_player.tv/);
+  await wizard.getByRole("textbox").fill("Вальс");
+  assert.equal(await wizard.locator("sberhome-json-block").count(), 0);
+  await target.selectOption("media_player.pair");
+  const doc = await yaml();
+  assert.match(doc, /source: sber_only/);
+  assert.match(doc, /scenario_id: "scenario-1"/);
+  assert.match(doc, /type: SUCCESS/);
+  assert.match(doc, /trigger_type: PHRASES/);
+  assert.match(doc, /action: sboom_ha.play_music/);
+  assert.ok(doc.includes('device_id: ["ha-pair"]'));
+  assert.doesNotMatch(doc, /ha-left|wire-id/);
+  assert.equal(await page.locator("dialog").evaluate(node => node.scrollWidth > node.clientWidth), false);
+  await target.selectOption("media_player.left");
+  assert.ok((await yaml()).includes('device_id: ["ha-left"]'));
+  await wizard.getByRole("textbox").fill("{{ now() }}");
+  assert.equal(await wizard.locator("sberhome-json-block").count(), 0);
+  assert.deepEqual(await scenarioCalls(page, "control"), []);
+});
+
+test("template gallery uses local drafts and never runs actions", async t => {
+  const page = await openPanel(t, { viewport: { width: 340, height: 800 } });
+  await page.evaluate(async () => {
+    await import("/custom_components/sberhome/www/components/sberhome-intent-modal.js?v=fixture");
+    panel.homes = [{id:"home-1",name:"Home"}];
+    panel.selectedHomeId = "home-1";
+  });
+  await page.getByText("Scenario templates", { exact:true }).click();
+  await page.getByRole("button", { name: /Доброе утро/ }).click();
+  const draft = await page.locator("sberhome-intent-modal").evaluate(el => el.intent);
+  assert.equal(draft.enabled, false);
+  assert.equal(draft.home_id, "home-1");
+  assert.equal(await page.locator("sberhome-intent-modal #enabled").isChecked(), false);
+  assert.deepEqual(draft.actions, [{type:"tts",data:{phrase:"Доброе утро",device_ids:[]}}]);
+  assert.equal(await page.evaluate(() => calls.some(r => /templates|create|test|control/.test(r.type))),false);
+});
+
+test("cloud suggestions are opt-in and copy only phrases and titles", async t => {
+  const page = await openPanel(t);
+  await page.evaluate(() => {
+    panel.hass = { ...panel.hass, async callWS(request) {
+      if (request.type === "sberhome/scenario_templates") return {
+        items: [{name:"Tea time",phrases:["Tea"],actions:[{type:"unsafe"}]}],
+        unavailable: { group:405 },
+      };
+      return {};
+    } };
+  });
+  await page.getByText("Scenario templates", {exact:true}).click();
+  await page.getByRole("button", {name:"Load from Salute"}).click();
+  await page.getByText("Some categories are unavailable").waitFor();
+  await page.getByRole("button", {name:/Tea time/}).click();
+  const draft = await page.locator("sberhome-intent-modal").evaluate(el => el.intent);
+  assert.equal(draft.name,"Tea time");
+  assert.deepEqual(draft.phrases,["Tea"]);
+  assert.deepEqual(draft.actions,[]);
+  assert.equal(draft.enabled,false);
+});
+
+test("template gallery matches one physical recipient to its home even when Salute returns 501", async t => {
+  const page = await openPanel(t, { viewport: { width: 320, height: 740 } });
+  await page.evaluate(async () => {
+    await import("/custom_components/sberhome/www/components/sberhome-intent-modal.js?v=fixture");
+    panel.selectedHomeId = "home-1";
+    panel.homes = [{id:"home-1",name:"One"}, {id:"home-2",name:"Two"}];
+    panel.hass = { ...panel.hass, async callWS(request) {
+      if (request.type === "sberhome/tts_surrogate/status") return { homes: [
+        {home_id:"home-1", name:"One", speakers:[
+          {id:"l",name:"Home",channel:"left",online:true},{id:"r",name:"Home",channel:"right",online:true}]},
+        {home_id:"home-2", name:"Two", speakers:[{id:"other",name:"Home",online:true}]},
+      ]};
+      if (request.type === "sberhome/scenario_templates") return {items:[],unavailable:{short:501}};
+      return {};
+    } };
+  });
+  await page.getByText("Scenario templates", { exact:true }).click();
+  const select = page.getByRole("combobox", {name:"Speaker for announcements"});
+  await select.selectOption("r");
+  assert.equal(await select.locator("option").count(),3);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole("button", {name:"Load from Salute"}).click();
+  await page.getByText(/HTTP 501/).waitFor();
+  await page.getByRole("button", {name:/Пора спать/}).click();
+  const modal = page.locator("sberhome-intent-modal");
+  assert.equal(await modal.locator("#enabled").isChecked(),false);
+  const draft = await modal.evaluate(el=>el.intent);
+  assert.deepEqual(draft.actions[0].data.device_ids,["r"]);
+  assert.equal(draft.home_id,"home-1");
+});

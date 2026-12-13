@@ -11,8 +11,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.const import STATE_ON, Platform
 
+from custom_components.sberhome.aiosber.exceptions import AuthError
 from custom_components.sberhome.sbermap import StarosSettingEntity
-from custom_components.sberhome.websocket_api.staros import ws_staros_dump, ws_staros_list
+from custom_components.sberhome.websocket_api.staros import (
+    ws_staros_dump,
+    ws_staros_list,
+    ws_staros_restore_equalizer,
+)
 
 
 def _band_spec() -> StarosSettingEntity:
@@ -64,6 +69,34 @@ def connection():
     conn.send_result = MagicMock()
     conn.send_error = MagicMock()
     return conn
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [(None, None), (ValueError(), "invalid_curve"), (AuthError("private"), "write_failed")],
+)
+async def test_staros_restore_equalizer(connection, error, code):
+    coord = _coordinator()
+    coord.async_restore_staros_equalizer = AsyncMock(side_effect=error)
+    message = {
+        "id": 9,
+        "serial": "PAIR",
+        "group": "eq",
+        "frequencies": [100],
+        "levels": [2],
+        "expected": [-1],
+    }
+    with patch(
+        "custom_components.sberhome.websocket_api.staros.get_coordinator", return_value=coord
+    ):
+        await ws_staros_restore_equalizer.__wrapped__(MagicMock(), connection, message)
+    coord.async_restore_staros_equalizer.assert_awaited_once_with("PAIR", "eq", [100], [2], [-1])
+    if code:
+        assert connection.send_error.call_args.args[1] == code
+        assert "private" not in str(connection.send_error.call_args)
+        connection.send_result.assert_not_called()
+    else:
+        connection.send_result.assert_called_once_with(9, {"success": True})
 
 
 def test_staros_list_returns_devices_and_settings(connection):

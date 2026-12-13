@@ -1,20 +1,9 @@
-/**
- * Voice Intents tab — список Sber-сценариев + create/edit/delete/test.
- *
- * Backend: websocket_api/intents.py.  Все 8 endpoints (list, get,
- * create, update, delete, test, schema, devices_for_picker).
- *
- * UX:
- * - Список с filter по name / phrase + last_fired_at column.
- * - Бейдж «sber-only» для сценариев которые мы не можем разобрать
- *   (is_ha_managed=false) — показываем read-only.
- * - Кнопка «+ New» открывает <sberhome-intent-modal>.
- * - Кликом по строке тоже открывает edit-модалку.
- */
-
+/** Cloud scenarios, home history and local HA tools. */
 import { LitElement, html, css } from "../lit-base.js";
 import { icon, listStyles, panelBase, searchField } from "../panel-ui.js";
 const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+
+const { reasonLabel } = await import(`./sberhome-intent-tools.js${new URL(import.meta.url).search}`);
 
 /** Сколько миллисекунд «взведённая» кнопка удаления ждёт второго нажатия. */
 const DELETE_CONFIRM_MS = 5000;
@@ -28,6 +17,9 @@ class SberHomeIntentsView extends Localized(LitElement) {
       homes: { type: Array },
       selectedHomeId: { type: String },
       _intents: { type: Array },
+      _history: { state: true },
+      _historyUnavailable: { state: true },
+      _tools: { state: true },
       _loading: { type: Boolean },
       _error: { type: String },
       _filter: { type: String },
@@ -40,6 +32,10 @@ class SberHomeIntentsView extends Localized(LitElement) {
   constructor() {
     super();
     this._intents = [];
+    this._history = [];
+    this._historyUnavailable = [];
+    this._request = 0;
+    this._tools = null;
     this._loading = false;
     this._error = "";
     this._filter = "";
@@ -62,11 +58,12 @@ class SberHomeIntentsView extends Localized(LitElement) {
       this.hass.connection
         .subscribeEvents((evt) => {
           // Skip refresh пока модалка открыта — пользователь редактирует.
-          if (this._editingIntent) return;
+          if (this._editingIntent || evt.data?.source === "listener") return;
           this._fetchAll();
         }, "sberhome_intent")
         .then((unsub) => {
-          this._unsubIntentEvent = unsub;
+          if (this.isConnected) this._unsubIntentEvent = unsub;
+          else unsub();
         });
     }
   }
@@ -82,15 +79,19 @@ class SberHomeIntentsView extends Localized(LitElement) {
 
   async _fetchAll() {
     if (!this.hass) return;
+    const request = ++this._request;
     this._loading = true;
     try {
-      const resp = await this.hass.callWS({ type: "sberhome/intents/list" });
+      const resp = await this.hass.callWS({ type: "sberhome/intents/list", include_history: true });
+      if (request !== this._request) return;
+      this._history = resp.history || [];
+      this._historyUnavailable = resp.history_unavailable || [];
       this._intents = resp.intents || [];
       this._error = "";
     } catch (e) {
-      this._error = e.message || String(e);
+      if (request === this._request) this._error = e.message || String(e);
     } finally {
-      this._loading = false;
+      if (request === this._request) this._loading = false;
     }
   }
 
@@ -120,14 +121,36 @@ class SberHomeIntentsView extends Localized(LitElement) {
   }
 
   _onCreateNew() {
+    this.openDraft({});
+  }
+
+  openDraft(spec) {
+    const { name, phrases, triggers, actions, home_id, enabled, raw_extras } = structuredClone(spec);
+    this._tools = null;
     this._isCreatingNew = true;
     this._editingIntent = {
-      name: "",
-      phrases: [],
-      actions: [],
-      enabled: true,
-      home_id: this._defaultHomeIdForNew(),
+      name: name || "",
+      phrases: phrases || [],
+      triggers: triggers || [],
+      actions: actions || [],
+      enabled: enabled !== false,
+      home_id: home_id || this._defaultHomeIdForNew(),
+      raw_extras: raw_extras || {},
     };
+  }
+
+  _duplicate(intent) {
+    // Drop cloud identity, timestamps and ownership markers from YAML-managed scenarios.
+    this.openDraft({ ...intent, name: (intent.name || "").slice(0, 124) + " (2)", enabled: false });
+  }
+
+  _onControlled(event) {
+    this._toast(this.t(event.detail === "run" ? "runs.started" : "runs.sent"), "success");
+    this._fetchAll();
+  }
+
+  willUpdate(changed) {
+    if (changed.has("selectedHomeId")) this._tools = null;
   }
 
   _onEditIntent(intent) {
@@ -143,6 +166,17 @@ class SberHomeIntentsView extends Localized(LitElement) {
   async _onSavedIntent() {
     this._editingIntent = null;
     this._isCreatingNew = false;
+    await this._refreshAfterSave();
+  }
+
+  async _refreshAfterSave() {
+    // The scenario poll owns discovery of HA buttons, switches and event entities.
+    // A failed refresh must never turn a completed create into a second POST.
+    try {
+      await this.hass.callWS({ type: "sberhome/refresh_scenarios" });
+    } catch (e) {
+      this._toast(this.t("common.error", { error: e.message || String(e) }), "error");
+    }
     await this._fetchAll();
   }
 
@@ -169,23 +203,7 @@ class SberHomeIntentsView extends Localized(LitElement) {
         intent_id: intent.id,
       });
       this._toast(this.t("scenario.deleted", { name: intent.name }), "success");
-      await this._fetchAll();
-    } catch (e) {
-      this._toast(this.t("common.error", { error: e.message || e }), "error");
-    }
-  }
-
-  async _onTestIntent(intent, e) {
-    e?.stopPropagation();
-    try {
-      const result = await this.hass.callWS({
-        type: "sberhome/intents/test",
-        intent_id: intent.id,
-      });
-      const note =
-        result?.sber_response?.note ||
-        this.t("automation.testHint");
-      this._toast(note, "success");
+      await this._refreshAfterSave();
     } catch (e) {
       this._toast(this.t("common.error", { error: e.message || e }), "error");
     }
@@ -219,6 +237,13 @@ class SberHomeIntentsView extends Localized(LitElement) {
 
   static get styles() {
     return [panelBase, listStyles, css`
+      details { border: 1px solid var(--sh-line); border-radius: var(--sh-radius);
+        margin: 0 0 12px; background: var(--sh-surface); }
+      summary { font-weight: 500; padding: 11px 14px; }
+      .log-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px;
+        padding: 10px 14px; overflow-wrap: anywhere; border-top: 1px solid var(--sh-line); }
+      .log-entry strong { flex: 1 1 130px; }
+      .log-entry time, .log-entry span { color: var(--sh-muted); font-size: 13px; }
       .item { cursor: pointer; }
       .item:hover { background: var(--sh-hover); }
       .item:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
@@ -250,6 +275,7 @@ class SberHomeIntentsView extends Localized(LitElement) {
           ${icon("plus")}<span>${label}</span>
         </button>
       </div>
+      ${this._renderHistory()}
       ${this._error
         ? html`<div class="empty" role="alert">${this.t("common.error", { error: this._error })}</div>`
         : filtered.length
@@ -257,6 +283,13 @@ class SberHomeIntentsView extends Localized(LitElement) {
           : html`<div class="empty">${this._loading ? this.t("automation.loading")
             : this._filter ? this.t("automation.noMatch") : this.t("automation.empty")}</div>`}
 
+      ${this._tools ? html`
+        <sberhome-intent-tools .hass=${this.hass}
+          .intent=${this._tools.intent} .screen=${this._tools.screen}
+          @intent-close=${() => { this._tools = null; }}
+          @intent-controlled=${this._onControlled}
+          @intent-duplicate=${() => this._duplicate(this._tools.intent)}
+        ></sberhome-intent-tools>` : ""}
       ${this._editingIntent
         ? html`
             <sberhome-intent-modal
@@ -270,6 +303,34 @@ class SberHomeIntentsView extends Localized(LitElement) {
           `
         : ""}
     `;
+  }
+
+  _renderHistory() {
+    const rows = this._history.filter((row) =>
+      !this.selectedHomeId || row.home_id === this.selectedHomeId).slice(0, 20);
+    const failed = this._historyUnavailable.some((id) =>
+      !this.selectedHomeId || id === this.selectedHomeId);
+    return html`
+      <details>
+        <summary>${this.t("runs.history")} · ${rows.length}</summary>
+        <div class="log-entry">
+          <button type="button" class="sh-action" ?disabled=${this._loading} @click=${this._fetchAll}>
+            ${icon("refresh")}${this.t("runs.refresh")}
+          </button>
+          ${failed ? html`<span role="alert">${this.t("runs.historyFailed")}</span>`
+            : !rows.length ? html`<span>${this.t("runs.empty")}</span>` : ""}
+        </div>
+        ${rows.map((row) => html`
+          <div class="log-entry">
+            <time datetime=${row.event_time}>
+              ${new Date(row.event_time).toLocaleString(this.hass?.language || "ru")}
+            </time>
+            <strong>${row.name || row.scenario_id}</strong>
+            ${this._homeBadge(row)}
+            <span>${reasonLabel(row.trigger_type, (key) => this.t(key))}</span>
+            <span>${row.type || "—"}</span>
+          </div>`)}
+      </details>`;
   }
 
   _homeBadge(intent) {
@@ -287,9 +348,10 @@ class SberHomeIntentsView extends Localized(LitElement) {
   _renderIntent(intent) {
     const armed = this._pendingDeleteId === intent.id;
     const name = intent.name || this.t("automation.nameless");
-    const action = (symbol, label, handler, modifier = "") => html`
+    const tools = (screen) => { this._tools = { intent, screen }; };
+    const action = (symbol, label, handler, modifier = "", disabled = false) => html`
       <button type="button" class="sh-icon ${modifier}" title=${label}
-        aria-label=${label + " · " + name}
+        aria-label=${label + " · " + name} ?disabled=${disabled || !intent.id}
         @click=${(event) => { event.stopPropagation(); handler(); }}>
         ${icon(symbol)}
       </button>`;
@@ -307,12 +369,14 @@ class SberHomeIntentsView extends Localized(LitElement) {
             ${intent.last_fired_at
               ? html`<span title=${this.t("automation.last")}>${this._formatLastFired(intent.last_fired_at)}</span>`
               : ""}
+            ${intent.faulty ? html`<span class="off">${this.t("automation.offline")}</span>` : ""}
             ${!intent.enabled ? html`<span class="off">${this.t("automation.disabled")}</span>` : ""}
             ${!intent.is_ha_managed ? html`<span>${this.t("automation.managed")}</span>` : ""}
           </div>
         </div>
         <div class="actions">
-          ${action("play", this.t("automation.test"), () => this._onTestIntent(intent))}
+          ${action("play", this.t("runs.run"), () => tools("run"), "", intent.faulty)}
+          ${action("down", this.t("runs.menu"), () => tools("menu"))}
           ${action("edit", this.t("automation.edit"), () => this._onEditIntent(intent))}
           ${action("trash", this.t(armed ? "automation.confirm" : "automation.remove"),
             () => this._onDeleteIntent(intent), armed ? "danger armed" : "danger")}

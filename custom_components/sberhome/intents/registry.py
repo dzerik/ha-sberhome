@@ -62,12 +62,10 @@ class ActionRegistration:
 
 # ---- ha_event_only ----
 def _encode_ha_event_only(_data: dict[str, Any]) -> list[dict[str, Any]]:
-    """Sber-сценарий без actions — просто phrase trigger без дальнейшего
-    выполнения чего-либо. HA event всё равно прилетит через scenario_widgets
-    push (сценарий зарегистрирован → срабатывает → event log → HA bus).
+    """Совместимость с прежними сценариями без действий.
 
-    Sber требует хотя бы один step, но tasks может быть пустым. На прод
-    проверено — POST с steps=[{tasks:[],condition:...}] принимается.
+    Текущий редактор требует хотя бы одну реальную задачу. Событие HA
+    публикуется при поступлении записи журнала вне зависимости от этой метки.
     """
     return []  # tasks=[] для этого action
 
@@ -90,8 +88,7 @@ _TTS_FIELDS = (
         required=True,
         help_text=(
             "Sber произнесёт через выбранные колонки. Поддерживаются "
-            "Jinja2-шаблоны Home Assistant — значения подставятся "
-            "перед каждым произнесением."
+            "Jinja2-шаблоны Home Assistant. Значения подставляются при сохранении."
         ),
     ),
     FieldSpec(
