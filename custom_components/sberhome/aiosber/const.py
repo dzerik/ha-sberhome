@@ -111,6 +111,10 @@ AUTH_METHOD_CSAFRONT: Final = "csafront"
 DEFAULT_USER_AGENT: Final = (
     "Salute+prod%2F24.08.1.15602+%28Android+34%3B+Google+sdk_gphone64_arm64%29"
 )
+# The companion service builds the StarOS settings screen for the client version.
+STAROS_SETTINGS_USER_AGENT: Final = (
+    "Salute+prod%2F26.07.1.18218+%28Android+34%3B+Google+sdk_gphone64_arm64%29"
+)
 DEFAULT_REQUEST_TIMEOUT_S: Final = 10.0
 DEFAULT_CONNECT_TIMEOUT_S: Final = 5.0
 DEFAULT_MAX_RETRIES: Final = 1  # один retry после refresh token

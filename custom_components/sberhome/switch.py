@@ -16,7 +16,7 @@ from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .sbermap import HaEntityData, build_switch_command
-from .staros_settings_entity import SberStarosSettingBase
+from .staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 from .switch_groups import SberGroupSwitch
 
 PARALLEL_UPDATES = 1
@@ -38,11 +38,8 @@ async def async_setup_entry(
         for ent in ha_entities:
             if ent.platform is Platform.SWITCH:
                 entities.append(SberSbermapSwitch(coordinator, device_id, ent))
-    for specs in coordinator.staros_settings_entities.values():
-        for spec in specs:
-            if spec.platform is Platform.SWITCH:
-                entities.append(SberStarosSettingSwitch(coordinator, spec))
     async_add_entities(entities)
+    async_setup_staros_entities(entry, Platform.SWITCH, SberStarosSettingSwitch, async_add_entities)
     from .audio_entities import async_setup_audio_entities
 
     async_setup_audio_entities(entry, Platform.SWITCH, async_add_entities)

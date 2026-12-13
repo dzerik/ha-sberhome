@@ -98,6 +98,7 @@ class _SyntheticEqNode:
         "id",
         "min_max_step",
         "presets",
+        "preset_bands",
         "title",
         "user_bands",
     )
@@ -108,6 +109,7 @@ class _SyntheticEqNode:
         self.disabled = None
         self.enabled = enabled
         self.presets = []
+        self.preset_bands = {}
         self.active_preset = active_preset
         self.frequencies = list(_EQ_FREQUENCIES)
         self.min_max_step = list(_EQ_MIN_MAX_STEP)
@@ -191,6 +193,10 @@ class StarosSettingEntity:
     eq_role: str | None = None
     eq_band_index: int | None = None
     eq_frequency: int | None = None  # частота полосы, Гц (для UI-подписи)
+    # Only the preset selector stores the curves. A named preset must never
+    # overwrite the personal profile that StarOS also requires on each write.
+    eq_presets: dict[str, tuple[float, ...]] | None = None
+    eq_user_bands: tuple[float, ...] | None = None
 
 
 def map_settings_screen_to_entities(
@@ -373,6 +379,13 @@ def _make_equalizer(node: SettingNodeDto, product: str, serial: str) -> list[Sta
     eqid = node.id
     if not eqid:
         return []
+    if product.lower() == "stereopair" and (
+        not node.user_bands
+        or not node.preset_bands
+        or any(len(levels) != len(node.user_bands) for levels in node.preset_bands.values())
+    ):
+        # An incomplete pair screen is unsafe to write: the API replaces all bands.
+        return []
     title = node.title or "Эквалайзер"
     base: dict[str, Any] = {
         "node_type": _EQUALIZER_TYPE,
@@ -393,17 +406,19 @@ def _make_equalizer(node: SettingNodeDto, product: str, serial: str) -> list[Sta
             **base,
         )
     ]
-    # Опции пресетов: серверные (если пришли) + встроенные, без дублей, плюс
-    # «Вручную» — режим, когда полосы выставлены руками (не совпали ни с одним
-    # пресетом). Селект строим всегда: встроенные пресеты есть на любой прошивке.
-    preset_names: list[str] = list(node.presets)
-    for name in builtin_equalizer_preset_names():
-        if name not in preset_names:
-            preset_names.append(name)
+    # The server's preset table is authoritative. Older screens contain names only.
+    preset_names = [name for name in node.presets if name != "user" or not node.preset_bands]
+    if not node.preset_bands:
+        for name in builtin_equalizer_preset_names():
+            if name not in preset_names:
+                preset_names.append(name)
     if EQ_PRESET_MANUAL not in preset_names:
         preset_names.append(EQ_PRESET_MANUAL)
-    # Текущий пресет: тот, чьи полосы совпали с фактическими; иначе — «Вручную».
-    current_preset = _match_preset(node.active_preset, node.user_bands, preset_names)
+    if node.preset_bands and node.active_preset == "user":
+        current_preset = EQ_PRESET_MANUAL
+    else:
+        current_preset = _match_preset(node.active_preset, node.user_bands, preset_names)
+    displayed = node.preset_bands.get(current_preset, tuple(node.user_bands))
     ents.append(
         StarosSettingEntity(
             platform=Platform.SELECT,
@@ -413,6 +428,8 @@ def _make_equalizer(node: SettingNodeDto, product: str, serial: str) -> list[Sta
             state=current_preset,
             options=tuple(preset_names),
             eq_role="preset",
+            eq_presets=node.preset_bands or None,
+            eq_user_bands=tuple(node.user_bands) if node.preset_bands else None,
             **base,
         )
     )
@@ -420,7 +437,7 @@ def _make_equalizer(node: SettingNodeDto, product: str, serial: str) -> list[Sta
     mn = mms[0] if len(mms) >= 1 else None
     mx = mms[1] if len(mms) >= 2 else None
     st = mms[2] if len(mms) >= 3 else _DEFAULT_STEP
-    for i, band in enumerate(node.user_bands):
+    for i, band in enumerate(displayed):
         freq = node.frequencies[i] if i < len(node.frequencies) else None
         band_name = f"{title} {freq} Гц" if freq is not None else f"{title} полоса {i + 1}"
         ents.append(

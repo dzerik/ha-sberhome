@@ -12,7 +12,7 @@ from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .sbermap import HaEntityData, StarosSettingEntity, build_select_command
-from .staros_settings_entity import SberStarosSettingBase
+from .staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -33,12 +33,8 @@ async def async_setup_entry(
         for ent in ha_entities:
             if ent.platform is Platform.SELECT:
                 entities.append(SberSbermapSelect(coordinator, device_id, ent))
-    # Настройки-выбор умных колонок Сбера.
-    for specs in coordinator.staros_settings_entities.values():
-        for spec in specs:
-            if spec.platform is Platform.SELECT:
-                entities.append(SberStarosSettingSelect(coordinator, spec))
     async_add_entities(entities)
+    async_setup_staros_entities(entry, Platform.SELECT, SberStarosSettingSelect, async_add_entities)
 
 
 class SberSbermapSelect(SberBaseEntity, SelectEntity):

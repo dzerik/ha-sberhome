@@ -15,6 +15,7 @@ Pure dataclasses, ZERO HA imports.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Self
 
@@ -85,9 +86,10 @@ class SettingNodeDto:
     # Эквалайзер:
     active_preset: str | None = None
     presets: list[str] = field(default_factory=list)
+    preset_bands: dict[str, tuple[float, ...]] = field(default_factory=dict)
     frequencies: list[int] = field(default_factory=list)
     min_max_step: list[float] = field(default_factory=list)
-    user_bands: list[float] = field(default_factory=list)  # текущие уровни полос
+    user_bands: list[float] = field(default_factory=list)  # сохранённая пользовательская кривая
 
     # Дети: `items` группы, либо раскрытый подэкран CARD (get_settings_deep).
     children: list[SettingNodeDto] = field(default_factory=list)
@@ -110,7 +112,8 @@ class SettingNodeDto:
         items_raw = data.get("items") or data.get("includedSettings") or []
         children = [c for c in (cls.from_dict(x) for x in items_raw) if c]
         mms = data.get("minMaxStep") or []
-        # Текущие уровни полос эквалайзера: userPreset.user, либо value.user.
+        # Сохранённые ручные уровни могут отличаться от активного пресета.
+        presets = data.get("presets") or []
         up = data.get("userPreset")
         bands_raw = up.get("user") if isinstance(up, dict) else None
         if bands_raw is None and isinstance(data.get("value"), dict):
@@ -132,8 +135,17 @@ class SettingNodeDto:
             disabled=data.get("disabled"),
             icon_url=data.get("iconUrl"),
             active_preset=data.get("activePreset"),
-            presets=[str(p) for p in (data.get("presets") or [])],
-            frequencies=[int(f) for f in (data.get("frequencies") or []) if _is_num(f)],
+            presets=[str(p) for p in presets],
+            preset_bands={
+                str(name): tuple(float(level) for level in levels)
+                for name, levels in presets.items()
+                if isinstance(levels, list) and levels and all(_is_num(v) for v in levels)
+            }
+            if isinstance(presets, dict)
+            else {},
+            frequencies=[
+                hz for f in (data.get("frequencies") or []) if (hz := _frequency_hz(f)) is not None
+            ],
             min_max_step=[float(x) for x in mms if _is_num(x)],
             user_bands=[float(x) for x in (bands_raw or []) if _is_num(x)],
             children=children,
@@ -172,6 +184,18 @@ class SettingScreenDto:
 
 def _is_num(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _frequency_hz(value: Any) -> int | None:
+    """StarOS returns numbers or labels such as '300 Гц' and '1.4 кГц'."""
+    if _is_num(value):
+        return int(value)
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*([kк]?)(?:hz|гц)?", value.strip(), re.I)
+    if not match:
+        return None
+    return round(float(match[1].replace(",", ".")) * (1000 if match[2] else 1))
 
 
 def _num(v: Any) -> float | None:

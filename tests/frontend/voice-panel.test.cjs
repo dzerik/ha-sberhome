@@ -96,15 +96,34 @@ test("stereo pair onboarding uses real links and separate speech targets", async
     ];
     window.rows = [
       { device_id: "P", category: "sber_stereo_pair", name: "Room pair", enabled: true,
-        room_name: "Kitchen", stereo: { status: "confirmed", members, ha_device_id: "registered" } },
+        serial_number: "PAIR", room_name: "Kitchen", stereo: { status: "confirmed", members, ha_device_id: "registered" } },
       ...members.map((m) => ({ device_id: m.device_id, category: "sber_speaker", name: m.name,
         stereo: { channel: m.channel, parent_id: "P", parent_name: "Room pair" } })),
     ];
     window.picker = document.createElement("sberhome-device-picker");
     window.modal = document.createElement("sberhome-device-modal");
+    window.soundCalls = [];
     picker.hass = modal.hass = {
       language: "en", areas: {},
+      callService(...args) { soundCalls.push(args); },
       async callWS(request) {
+        if (request.type === "sberhome/staros/list") {
+          return {
+            available: true, speaker_present: true,
+            devices: [{ serial: "PAIR", product: "stereopair" }, { serial: "OTHER" }],
+            settings: {
+              PAIR: [
+                { entity_id: "select.stereo", eq_group: "equalizer", eq_role: "preset",
+                  state: "Ровный", options: ["Ровный", "Басы"] },
+                ...[300, 500, 1400, 3900, 6500].map((eq_frequency, i) => ({
+                  entity_id: "number.band_" + i, eq_group: "equalizer", eq_role: "band",
+                  eq_band_index: i, eq_frequency, state: 0, min: -4, max: 4, step: 0.5,
+                })),
+              ],
+              OTHER: [{ eq_group: "equalizer", eq_role: "preset", options: ["Чужая пара"] }],
+            },
+          };
+        }
         return request.type === "sberhome/device_detail"
           ? rows.find((d) => d.device_id === request.device_id)
           : { devices: rows };
@@ -119,6 +138,18 @@ test("stereo pair onboarding uses real links and separate speech targets", async
   });
   const modal = page.locator("sberhome-device-modal");
   await modal.getByText(/SBoom.*\+/).first().waitFor();
+  const sound = modal.getByText("🔊 Звук", { exact: true });
+  assert.equal(await sound.count(), 1);
+  await sound.click();
+  const settings = modal.locator("sberhome-speaker-settings");
+  assert.equal(await settings.evaluate((element) => element.serial), "PAIR");
+  await settings.getByRole("button", { name: "Басы" }).click({ timeout: 3000 });
+  assert.equal(await settings.getByText("Чужая пара").count(), 0);
+  assert.deepEqual(await settings.locator(".eq-freq").allTextContents(), ["300", "500", "1.4k", "3.9k", "6.5k"]);
+  assert.deepEqual(await page.evaluate(() => window.soundCalls), [
+    ["select", "select_option", { entity_id: "select.stereo", option: "Басы" }],
+  ]);
+  await modal.getByText("Подключение", { exact: true }).click();
   assert.match(await page.locator("sberhome-device-picker .cell-cat").first().innerText(), /Stereo pair/);
   assert.equal(await modal.locator('a[href="/config/devices/device/registered"]').count(), 0);
   await page.evaluate(async () => {

@@ -1064,7 +1064,10 @@ class SberHomeDeviceModal extends Localized(LitElement) {
       .filter(Boolean)
       .join(", ");
 
-    const isSpeaker = this._deviceSummary?.category === "sber_speaker";
+    const category = this._deviceSummary?.category;
+    const soundSerial = raw.serial_number || this._deviceSummary?.serial_number;
+    const isSpeaker = category === "sber_speaker" ||
+      (category === "sber_stereo_pair" && !!soundSerial);
     const tabs = [
       ["connection", "Подключение"],
       ...(isSpeaker ? [["speaker", "🔊 Звук"]] : []),
@@ -1113,10 +1116,10 @@ class SberHomeDeviceModal extends Localized(LitElement) {
 
           <div class="body">
             ${this._tab === "connection" ? this._renderConnection(raw) : ""}
-            ${this._tab === "speaker"
+            ${this._tab === "speaker" && isSpeaker
               ? html`<sberhome-speaker-settings
                   .hass=${this.hass}
-                  .serial=${raw.serial_number}
+                  .serial=${soundSerial}
                 ></sberhome-speaker-settings>`
               : ""}
             ${this._tab === "info" ? this._renderInfo(raw) : ""}
