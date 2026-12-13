@@ -26,6 +26,10 @@ TO_REDACT = {
     "smart_home_token",
     "client_uuid",
     "phone",
+    "serial_number",
+    "serial",
+    "ip_address",
+    "mac_address",
 }
 """Keys whose values never leave the host in a diagnostics download."""
 
@@ -77,6 +81,48 @@ def _redact_title(title: str) -> str:
     return _PHONE_RE.sub("**REDACTED**", title)
 
 
+def _stereo_diagnostics(report: dict[str, Any], coordinator: Any) -> dict[str, Any]:
+    """Keep aliases consistent in options, entity IDs and nested DevTools data."""
+    pairs = getattr(coordinator, "stereo_pairs", None)
+    if not isinstance(pairs, dict) or not pairs:
+        return report
+    aliases: dict[str, str] = {}
+    topology = []
+    for i, (uid, pair) in enumerate(pairs.items(), 1):
+        label = f"pair_{i}"
+        aliases[uid] = label
+        if pair.pair_id:
+            aliases[pair.pair_id] = label
+        item = {"status": pair.status, "parent": label}
+        for channel, child in pair.members:
+            aliases[child] = item[channel] = f"{label}_{channel}"
+        topology.append(item)
+    for i, (uid, dto) in enumerate(coordinator.devices.items(), 1):
+        if dto.parent_id in pairs:
+            aliases.setdefault(uid, f"device_{i}")
+        if dto.serial_number:
+            aliases[dto.serial_number] = aliases.get(uid, f"device_{i}")
+    pattern = re.compile(
+        "|".join(
+            [re.escape(key) for key in sorted(aliases, key=len, reverse=True) if len(key) >= 8]
+            + [r"\b(?:\d{1,3}\.){3}\d{1,3}\b", r"(?:[\da-fA-F]{2}[:-]){5}[\da-fA-F]{2}"]
+        )
+    )
+
+    def redact(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {redact(key): redact(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [redact(item) for item in value]
+        if isinstance(value, str):
+            if value in aliases:
+                return aliases[value]
+            return pattern.sub(lambda m: aliases.get(m[0], "**REDACTED**"), value)
+        return value
+
+    return {**redact(report), "stereo_pairs": topology}
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SberHomeConfigEntry
 ) -> dict[str, Any]:
@@ -98,7 +144,7 @@ async def async_get_config_entry_diagnostics(
         if coordinator.devices:
             for device_id, dto in coordinator.devices.items():
                 devices_summary[device_id] = {
-                    "name": dto.name,
+                    "name": dto.display_name,
                     "type": dto.image_set_type,
                     "model": dto.device_info.model if dto.device_info else None,
                     "sw_version": dto.sw_version,
@@ -158,7 +204,7 @@ async def async_get_config_entry_diagnostics(
                 _LOGGER.debug("Diagnostics: scenarios.%s failed: %r", label, err)
                 scenarios_dump[f"{label}_error"] = repr(err)
 
-    return {
+    report = {
         "entry": {
             "title": _redact_title(entry.title),
             "version": entry.version,
@@ -174,3 +220,4 @@ async def async_get_config_entry_diagnostics(
         "scenarios": async_redact_data(scenarios_dump, TO_REDACT),
         "devtools": _devtools_diagnostics(coordinator) if coordinator is not None else {},
     }
+    return _stereo_diagnostics(report, coordinator)

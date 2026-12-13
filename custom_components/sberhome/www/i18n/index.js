@@ -25,6 +25,13 @@ export function localize(lang, key, vars) {
   return s;
 }
 
+// Keep target labels consistent across TTS, TTC and voice, even for identical speaker names.
+export function speakerLabel(hass, speaker) {
+  if (!speaker?.channel) return speaker?.name;
+  const channel = localize(hass?.language, "stereo." + speaker.channel);
+  return [speaker.name, channel, speaker.pair_name].filter(Boolean).join(" · ");
+}
+
 export const Localized = (Base) =>
   class extends Base {
     t(key, vars) {

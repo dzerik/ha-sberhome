@@ -64,7 +64,7 @@ async def ws_voice_status(
                     or resolve_device_category(device) != SBER_SPEAKER_CATEGORY
                 ):
                     continue
-                speaker = _serialize_speaker(device, uid)
+                speaker = _serialize_speaker(device, uid, coord)
                 speaker["available"] = bool(
                     coord.audio is not None
                     and coord.audio.backend is not None

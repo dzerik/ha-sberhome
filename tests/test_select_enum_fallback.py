@@ -9,13 +9,52 @@ appeared as пустой dropdown в HA.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from homeassistant.const import Platform
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.sberhome.aiosber.dto import DeviceDto
 from custom_components.sberhome.sbermap import HaEntityData
 from custom_components.sberhome.select import SberSbermapSelect
+
+
+@pytest.mark.parametrize("inline", [False, True])
+async def test_position_is_reported_and_requires_an_explicit_command(inline):
+    from custom_components.sberhome.sbermap import map_device_to_entities
+    from tests.stereo_fixtures import member
+
+    dto = member(
+        attributes=[
+            {"key": "position", "type": "ENUM", "enum_values": {"values": ["right", "left"]}}
+        ]
+        if inline
+        else [],
+        desired_state=[
+            {
+                "key": "position",
+                "type": "ENUM",
+                "enum_value": "right",
+                "last_sync": "2026-12-01T10:00:00Z",
+            }
+        ],
+    )
+    coord = _make_coord(enums={})
+    coord.devices = {"L": dto}
+    coord.entities = {"L": map_device_to_entities(dto)}
+    sel = next(ent for ent in coord.entities["L"] if ent.platform == Platform.SELECT)
+    assert sel.options == (("right", "left") if inline else ("none", "left", "right"))
+    select = SberSbermapSelect(coord, "L", sel)
+    assert select.unique_id == "L_position" and select.current_option == "left"
+    coord.state_cache.get_device.return_value = dto
+    coord.async_send_device_state = AsyncMock()
+    with pytest.raises(ServiceValidationError):
+        await select.async_select_option("right")
+    coord.async_send_device_state.assert_not_awaited()
+    coord.state_cache.get_device.return_value = member(commands=[{"key": "position"}])
+    await select.async_select_option("right")
+    coord.async_send_device_state.assert_awaited_once()
 
 
 def _make_coord(*, enums: dict[str, list[str]]) -> MagicMock:

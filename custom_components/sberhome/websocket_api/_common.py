@@ -8,12 +8,24 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
-from ..const import DOMAIN
+from ..const import DOMAIN, STEREO_MERGE_DOMAIN
+from ..registry_maintenance import lookup_device
 
 if TYPE_CHECKING:
     from homeassistant.helpers.device_registry import DeviceEntry
 
+    from ..aiosber.dto import DeviceDto
     from ..coordinator import SberHomeCoordinator
+
+
+def stereo_channel(coord: SberHomeCoordinator, dto: DeviceDto) -> str | None:
+    """Roles for speech targets and the picker come from the same verified snapshot."""
+    pairs = getattr(coord, "stereo_pairs", {})
+    if dto.parent_id and dto.parent_id in pairs:
+        for channel, uid in pairs[dto.parent_id].members:
+            if uid == dto.id:
+                return channel
+    return None
 
 
 def get_config_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -61,8 +73,14 @@ def find_ha_device(
     возможные кандидаты и возвращает первое совпадение.
     """
     device_registry = dr.async_get(hass)
+    entry_id = getattr(getattr(coord, "config_entry", None), "entry_id", "")
+    if sber_device_id in getattr(coord, "stereo_pairs", {}):
+        digest = coord.stereo_pairs[sber_device_id].pair_id
+        if not digest:
+            return None
+        return lookup_device(device_registry, (STEREO_MERGE_DOMAIN, digest), entry_id)
     for ident in _identifier_candidates(coord, sber_device_id):
-        ha_device = device_registry.async_get_device(identifiers={(DOMAIN, ident)})
+        ha_device = lookup_device(device_registry, (DOMAIN, ident), entry_id)
         if ha_device is not None:
             return ha_device
     return None

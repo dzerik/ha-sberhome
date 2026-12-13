@@ -1,6 +1,8 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 
+const { speakerLabel } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+
 /**
  * Native TTS through the established panel endpoints.
  * Третий segment в Automations panel. Выбор дома и колонок,
@@ -352,7 +354,7 @@ export class SberhomeTtsView extends LitElement {
                     style="cursor:pointer;"
                     @click=${() => this._toggleSpeaker(s.id)}
                   >
-                    ${speakerIds.has(s.id) ? "☑" : "☐"} ${s.name}
+                    ${speakerIds.has(s.id) ? "☑" : "☐"} ${speakerLabel(this.hass, s)}
                   </span>
                 `
               )}

@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.sberhome.const import (
     CONF_ENABLED_DEVICE_IDS,
@@ -19,6 +20,49 @@ from custom_components.sberhome.const import (
 
 from ..fake_cloud import FakeSberCloud, device
 from .conftest import Panel
+
+
+async def test_toggle_shared_stereo_device_preserves_local_player(
+    hass, setup_sberhome, fake_cloud, panel
+):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.stereo_fixtures import DIGEST, cloud_snapshot
+
+    cloud_snapshot(fake_cloud)
+    entry = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: []})
+    sboom = MockConfigEntry(domain="sboom_ha")
+    sboom.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    registry = er.async_get(hass)
+    pair = devices.async_get_or_create(
+        config_entry_id=sboom.entry_id, identifiers={("sber_stereo_pair", DIGEST)}, name="Stereo"
+    )
+    player = registry.async_get_or_create(
+        "media_player",
+        "sboom_ha",
+        f"sboom_ha_stereo_{DIGEST}",
+        device_id=pair.id,
+        config_entry=sboom,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    for _ in range(2):
+        assert (await panel("toggle_device", device_id="P", enabled=True))["result"]["enabled"]
+        assert entry.options[CONF_ENABLED_DEVICE_UIDS] == ["cloud-uuid"]
+        cloud_entities = [
+            item
+            for item in er.async_entries_for_config_entry(registry, entry.entry_id)
+            if item.unique_id.startswith(f"stereo_{DIGEST}_")
+        ]
+        assert len(cloud_entities) == 2
+        assert len({item.device_id for item in cloud_entities}) == 1
+        assert (cloud_entities[0].device_id == pair.id) is not hasattr(devices, "async_get_devices")
+        await panel("toggle_device", device_id="P", enabled=False)
+        assert all(not registry.async_get(item.entity_id) for item in cloud_entities)
+        assert devices.async_get(pair.id).config_entries == {sboom.entry_id}
+        assert er.async_entries_for_device(registry, pair.id, include_disabled_entities=True) == [
+            player
+        ]
 
 
 def _cloud_with_two_lamps(fake_cloud: FakeSberCloud) -> None:
@@ -38,7 +82,8 @@ async def test_toggle_on_and_off_persists_keys_and_manages_entities(
 ) -> None:
     _cloud_with_two_lamps(fake_cloud)
     entry = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: []})
-    assert hass.states.get("light.lamp_1") is None
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("light", DOMAIN, "lamp-1") is None
 
     response = await panel("toggle_device", device_id="lamp-1", enabled=True)
 
@@ -47,7 +92,9 @@ async def test_toggle_on_and_off_persists_keys_and_manages_entities(
     assert entry.options[CONF_ENABLED_DEVICE_UIDS] == ["SN-lamp-1"]
     # Зеркало для старых версий — облачные id.
     assert entry.options[CONF_ENABLED_DEVICE_IDS] == ["lamp-1"]
-    assert hass.states.get("light.lamp_1") is not None
+    # HA 2026.8+ includes the area in generated entity IDs.
+    entity_id = registry.async_get_entity_id("light", DOMAIN, "lamp-1")
+    assert entity_id and hass.states.get(entity_id) is not None
     assert _ha_device(hass, "SN-lamp-1") is not None
 
     response = await panel("toggle_device", device_id="lamp-1", enabled=False)
@@ -56,7 +103,7 @@ async def test_toggle_on_and_off_persists_keys_and_manages_entities(
     assert entry.options[CONF_ENABLED_DEVICE_UIDS] == []
     # Снятое устройство убрано из реестра сразу, вместе с сущностями.
     assert _ha_device(hass, "SN-lamp-1") is None
-    assert hass.states.get("light.lamp_1") is None
+    assert hass.states.get(entity_id) is None
 
 
 async def test_toggle_keeps_selection_of_devices_missing_from_cloud(
@@ -130,7 +177,8 @@ async def test_set_enabled_replaces_visible_selection_and_keeps_offline_keys(
     assert response["result"] == {"success": True, "enabled_count": 1}
     assert sorted(entry.options[CONF_ENABLED_DEVICE_UIDS]) == ["SN-lamp-2", "SN-offline"]
     assert _ha_device(hass, "SN-lamp-1") is None
-    assert hass.states.get("light.lamp_2") is not None
+    entity_id = er.async_get(hass).async_get_entity_id("light", DOMAIN, "lamp-2")
+    assert entity_id and hass.states.get(entity_id) is not None
 
 
 async def test_import_config_applies_settings_and_selection(

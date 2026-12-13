@@ -12,6 +12,18 @@ from custom_components.sberhome.sbermap.spec.ha_mapping import (
 )
 
 
+def test_stereo_parent_classification():
+    from tests.stereo_fixtures import parent
+
+    assert resolve_device_category(parent()) == "sber_stereo_pair"
+    assert resolve_device_category(parent(device_info=None)) == "sber_stereo_pair"
+    assert resolve_device_category(parent(device_info={"model": "unknown"})) is None
+    assert (
+        resolve_device_category(parent(full_categories=[{"slug": "light"}])) != "sber_stereo_pair"
+    )
+    assert resolve_device_category(parent(image_set_type="dt_boom_r2")) is None
+
+
 class TestResolveCategoryExactMatch:
     @pytest.mark.parametrize(
         "image_set_type,expected",

@@ -160,8 +160,17 @@ class SpeakerAudioManager:
         selected = self.coordinator.enabled_device_uids
         return selected is None or serial in selected
 
+    def _virtual(self, serial: str, product: str) -> bool:
+        """A cloud pair has no audio socket, including via backend discovery."""
+        if product == "stereopair":
+            return True
+        return any(
+            serial in (uid, self.coordinator.devices[uid].serial_number)
+            for uid in getattr(self.coordinator, "stereo_pairs", {})
+        )
+
     def _remember(self, serial: str, product: str, name: str) -> None:
-        if not self._selected(serial):
+        if self._virtual(serial, product) or not self._selected(serial):
             return
         if serial not in self._states:
             self._states[serial] = AudioDeviceState(
@@ -224,6 +233,8 @@ class SpeakerAudioManager:
             try:
                 devices = await self.backend.async_devices()
                 for device in devices:
+                    if self._virtual(device.serial, device.product):
+                        continue
                     self._devices[device.serial] = device
                     self._remember(device.serial, device.product, device.serial)
             except Exception as error:
@@ -301,7 +312,7 @@ class SpeakerAudioManager:
             raise AudioError("audio_auth_required")
         devices = await self.backend.async_devices()
         device = next((d for d in devices if d.serial == serial), None)
-        if device is None:
+        if device is None or self._virtual(serial, device.product):
             raise AudioError("audio_unavailable")
         self._devices[serial] = device
         return device

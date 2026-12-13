@@ -270,6 +270,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "stereo_online": {
+        "name": "Connection"
+      },
       "gamepad": {
         "name": "Gamepad"
       },
@@ -501,6 +504,22 @@
       }
     },
     "sensor": {
+      "stereo_channel": {
+        "name": "Stereo channel",
+        "state": {
+          "none": "Unpaired",
+          "left": "Left",
+          "right": "Right"
+        }
+      },
+      "stereo_topology": {
+        "name": "Pair membership",
+        "state": {
+          "confirmed": "Confirmed",
+          "incomplete": "Incomplete",
+          "conflict": "Conflicting data"
+        }
+      },
       "hcho_float": {
         "name": "Formaldehyde (HCHO)"
       },
@@ -555,6 +574,9 @@
     }
   },
   "exceptions": {
+    "stereo_channel_readonly": {
+      "message": "Change the channel in the Salute app."
+    },
     "access_denied": {
       "message": "Sber cloud denied access to this object: it may have been deleted in the Salute app. The integration will re-check the account data."
     },

@@ -109,6 +109,17 @@ class TtcSurrogateService:
             raise self._no_speakers_error(home_id)
 
         async with self._lock_for(home_id):
+            cache = self._coord.state_cache
+            devices = cache.get_all_devices()
+            if any(
+                uid not in devices
+                or cache.device_home_id(uid) != home_id
+                or resolve_device_category(devices[uid]) != SBER_SPEAKER_CATEGORY
+                for uid in device_ids
+            ):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="speech_invalid_target"
+                )
             scenario_id = await self._get_or_create_surrogate_locked(home_id)
             body = self._build_body(home_id, command, device_ids)
 

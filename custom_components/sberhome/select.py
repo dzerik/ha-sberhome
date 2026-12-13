@@ -5,8 +5,10 @@ from __future__ import annotations
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .sbermap import HaEntityData, StarosSettingEntity, build_select_command
@@ -62,6 +64,10 @@ class SberSbermapSelect(SberBaseEntity, SelectEntity):
         if not options and self._state_key:
             options = coordinator.enum_values_for(self._state_key)
         self._attr_options = options
+        self._attr_entity_registry_enabled_default = ha_entity.enabled_by_default
+        self._speaker_position = (
+            ha_entity.sber_category == "sber_speaker" and self._state_key == "position"
+        )
         if ha_entity.entity_category is not None:
             self._attr_entity_category = ha_entity.entity_category
         if ha_entity.icon is not None:
@@ -76,6 +82,12 @@ class SberSbermapSelect(SberBaseEntity, SelectEntity):
         return v if v in self._attr_options else None
 
     async def async_select_option(self, option: str) -> None:
+        if self._speaker_position:
+            dto = self._device_dto
+            if not dto or not any(cmd.key == "position" for cmd in dto.commands or []):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="stereo_channel_readonly"
+                )
         await self._async_send_attrs(
             build_select_command(device_id=self._device_id, key=self._state_key, option=option)
         )

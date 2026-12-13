@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import STATE_OFF, STATE_ON, Platform
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import STATE_OFF, STATE_ON, EntityCategory, Platform
 
 from ...aiosber.dto import AttributeValueDto, ColorValue
 from ...aiosber.dto.enums import AttributeValueType
+from ...aiosber.service.stereo import Pair
 from ..spec.ha_mapping import resolve_device_category
 from ._types import HaEntityData
 from .category_specs import CATEGORY_SPECS, build_primary_entity
@@ -77,7 +79,7 @@ def _is_fresh_desired(desired_ts: str | None, reported_ts: str | None) -> bool:
     return desired_ts >= reported_ts
 
 
-def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
+def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[HaEntityData]:
     """Map a single Sber DeviceDto → list of HA entities.
 
     Two-level dispatch:
@@ -90,6 +92,31 @@ def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
 
     device_id = dto.id or ""
     name = dto.display_name or device_id
+    if category == "sber_stereo_pair":
+        # Never interpret the virtual parent's staros_* flags as controls.
+        if not pair or not pair.pair_id:
+            return []
+        prefix = f"stereo_{pair.pair_id}"
+        online = dto.reported_value("online")
+        return [
+            HaEntityData(
+                platform=Platform.SENSOR,
+                unique_id=f"{prefix}_topology",
+                name=name,
+                state=pair.status,
+                sber_category=category,
+                entity_category=EntityCategory.DIAGNOSTIC,
+            ),
+            HaEntityData(
+                platform=Platform.BINARY_SENSOR,
+                unique_id=f"{prefix}_online",
+                name=name,
+                state=(STATE_ON if online else STATE_OFF) if isinstance(online, bool) else None,
+                sber_category=category,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                state_attribute_key="online",
+            ),
+        ]
 
     # Build reported values dict: key → raw value.
     # Desired может перекрывать reported ТОЛЬКО если у desired есть свежий
@@ -124,7 +151,7 @@ def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
             reported[av.key] = _normalize_value(av, decl_types.get(av.key))
     power_assumed = False
     for av in dto.desired_state:
-        if not av.key:
+        if not av.key or (category == "sber_speaker" and av.key == "position"):
             continue
         if not _is_fresh_desired(av.last_sync, reported_ts.get(av.key)):
             continue
@@ -160,6 +187,28 @@ def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
         ha_value = spec.codec.to_ha(raw_value)
         suffix = key
         entity_name = f"{name} {suffix.replace('_', ' ').title()}"
+        options = spec.options
+        enabled = spec.enabled_by_default
+        if category == "sber_speaker" and key == "position":
+            inline = next((a.enum_values for a in dto.attributes or [] if a.key == key), None)
+            options = (
+                tuple(inline.values) if inline and inline.values else ("none", "left", "right")
+            )
+            enabled = any(cmd.key == key for cmd in dto.commands or [])
+            entities.append(
+                HaEntityData(
+                    platform=Platform.SENSOR,
+                    unique_id=f"{device_id}_stereo_channel",
+                    name=entity_name,
+                    state=ha_value,
+                    state_attribute_key=key,
+                    device_class=SensorDeviceClass.ENUM,
+                    options=options,
+                    sber_category=category,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    icon=spec.icon,
+                )
+            )
 
         # Determine state based on platform
         if spec.platform is Platform.BINARY_SENSOR or spec.platform is Platform.SWITCH:
@@ -180,13 +229,13 @@ def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
                 icon=spec.icon or spec.codec.icon,
                 state_attribute_key=key,
                 sber_category=category,
-                options=spec.options,
+                options=options,
                 min_value=spec.min_value,
                 max_value=spec.max_value,
                 step=spec.step,
                 event_types=spec.event_types,
                 command_value=spec.command_value,
-                enabled_by_default=spec.enabled_by_default,
+                enabled_by_default=enabled,
                 suggested_display_precision=spec.codec.suggested_display_precision,
             )
         )

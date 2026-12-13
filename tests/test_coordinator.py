@@ -235,6 +235,28 @@ async def test_on_ws_device_state_unknown_id_falls_back_to_refresh(coordinator):
 
 
 @pytest.mark.asyncio
+async def test_hidden_member_push_updates_selected_stereo_parent(coordinator):
+    from custom_components.sberhome.const import CONF_ENABLED_DEVICE_UIDS
+    from tests.stereo_fixtures import DIGEST, member, populate
+
+    populate(coordinator.state_cache)
+    coordinator.config_entry.options = {CONF_ENABLED_DEVICE_UIDS: ["cloud-uuid"]}
+    coordinator._rebuild_entities_from_state_cache()
+    assert list(coordinator.entities) == ["P"]
+    assert {e.unique_id for e in coordinator.entities["P"]} == {
+        f"stereo_{DIGEST}_topology",
+        f"stereo_{DIGEST}_online",
+    }
+    coordinator._async_apply_push_data = MagicMock()
+    await coordinator._on_ws_device_state(
+        SocketMessageDto(state=StateDto(device_id="R", reported_state=member().reported_state))
+    )
+    assert coordinator.stereo_pairs["P"].status == "conflict"
+    assert coordinator.entities == {"P": []}
+    coordinator._async_apply_push_data.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_on_ws_device_state_direct_patch(coordinator):
     """device_id известен → точечный patch DTO + entities, БЕЗ refresh (PR #11)."""
     from custom_components.sberhome.aiosber.dto.device import DeviceDto

@@ -270,6 +270,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "stereo_online": {
+        "name": "Падключэнне"
+      },
       "gamepad": {
         "name": "Геймпад"
       },
@@ -501,6 +504,22 @@
       }
     },
     "sensor": {
+      "stereo_channel": {
+        "name": "Канал стэрэапары",
+        "state": {
+          "none": "Без пары",
+          "left": "Левая",
+          "right": "Правая"
+        }
+      },
+      "stereo_topology": {
+        "name": "Склад стэрэапары",
+        "state": {
+          "confirmed": "Пацверджаны",
+          "incomplete": "Няпоўны",
+          "conflict": "Супярэчлівыя даныя"
+        }
+      },
       "hcho_float": {
         "name": "Фармальдэгід (HCHO)"
       },
@@ -555,6 +574,9 @@
     }
   },
   "exceptions": {
+    "stereo_channel_readonly": {
+      "message": "Змяніце канал у праграме «Салют»."
+    },
     "access_denied": {
       "message": "Воблака Сбера адмовіла ў доступе да аб'екта: магчыма, ён выдалены ў праграме «Салют!». Інтэграцыя пераправерыць даныя акаўнта."
     },

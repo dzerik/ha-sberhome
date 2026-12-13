@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 
 const version = new URL(import.meta.url).search;
-const [{ Localized, backendErrorMessage }, { VoiceRecording, canRecordVoice, audioBase64 }] =
+const [{ Localized, backendErrorMessage, speakerLabel }, { VoiceRecording, canRecordVoice, audioBase64 }] =
   await Promise.all([import(`../i18n/index.js${version}`), import(`./voice-recording.js${version}`)]);
 
 const DEFAULT_LIMITS = {
@@ -329,7 +329,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
   _showResults(response, targets) {
     const results = new Map((response?.results ?? []).map((item) => [item.device_id, item]));
     this._failures = targets.filter((id) => !results.get(id)?.ok).map((id) => ({
-      name: this._speakers.find((speaker) => speaker.id === id)?.name ?? id,
+      name: speakerLabel(this.hass, this._speakers.find((speaker) => speaker.id === id)) ?? id,
       key: SAFE_ERRORS.has(results.get(id)?.error) ? `voice.error.${results.get(id).error}` : "voice.delivery_error",
     }));
     const delivered = targets.length - this._failures.length;
@@ -374,7 +374,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
           return html`<label class="speaker">
             <input type="checkbox" .checked=${checked} ?disabled=${!available || (atLimit && !checked)}
               @change=${(event) => this._toggleSpeaker(speaker, event.target.checked)}>
-            <span>${speaker.name}${available ? nothing : html`
+            <span>${speakerLabel(this.hass, speaker)}${available ? nothing : html`
               <small class="muted">(${this.t(speaker.online === false ? "voice.speaker_offline" : "voice.speaker_unavailable")})</small>
             `}</span>
           </label>`;

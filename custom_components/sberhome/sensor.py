@@ -19,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .sbermap import HaEntityData
+from .stereo_entities import async_setup_stereo_entities
 
 PARALLEL_UPDATES = 0
 """Без ограничения: сущности платформы берут данные у координатора и сами в облако не ходят."""
@@ -33,7 +34,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = []
     for device_id, ha_entities in coordinator.entities.items():
         for ent in ha_entities:
-            if ent.platform is Platform.SENSOR:
+            if ent.platform is Platform.SENSOR and ent.sber_category != "sber_stereo_pair":
                 entities.append(SberSbermapSensor(coordinator, device_id, ent))
     # Diagnostic: для каждого hub-устройства — sub-device counter из
     # discovery. Создаются всегда, даже если discovery ещё не успел
@@ -50,6 +51,7 @@ async def async_setup_entry(
     from .audio_entities import async_setup_audio_entities
 
     async_setup_audio_entities(entry, Platform.SENSOR, async_add_entities)
+    async_setup_stereo_entities(entry, Platform.SENSOR, async_add_entities)
 
 
 class SberSbermapSensor(SberBaseEntity, SensorEntity):
@@ -72,6 +74,8 @@ class SberSbermapSensor(SberBaseEntity, SensorEntity):
         # Запоминаем конкретный unique_id для lookup'а актуальной HaEntityData.
         self._ha_unique_id = ha_entity.unique_id
         self._attr_device_class = ha_entity.device_class
+        if ha_entity.options:
+            self._attr_options = list(ha_entity.options)
         self._attr_native_unit_of_measurement = ha_entity.unit_of_measurement
         self._attr_state_class = ha_entity.state_class
         if ha_entity.entity_category is not None:

@@ -270,6 +270,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "stereo_online": {
+        "name": "Ulanish"
+      },
       "gamepad": {
         "name": "Geympad"
       },
@@ -501,6 +504,22 @@
       }
     },
     "sensor": {
+      "stereo_channel": {
+        "name": "Stereojuftlik kanali",
+        "state": {
+          "none": "Juftsiz",
+          "left": "Chap",
+          "right": "O‘ng"
+        }
+      },
+      "stereo_topology": {
+        "name": "Stereojuftlik tarkibi",
+        "state": {
+          "confirmed": "Tasdiqlandi",
+          "incomplete": "To‘liq emas",
+          "conflict": "Zid ma’lumotlar"
+        }
+      },
       "hcho_float": {
         "name": "Formaldegid (HCHO)"
       },
@@ -555,6 +574,9 @@
     }
   },
   "exceptions": {
+    "stereo_channel_readonly": {
+      "message": "Kanalni «Салют» ilovasida o‘zgartiring."
+    },
     "access_denied": {
       "message": "Sber buluti obyektga kirishni rad etdi: u «Salyut!» ilovasida o'chirilgan bo'lishi mumkin. Integratsiya akkaunt ma'lumotlarini qayta tekshiradi."
     },

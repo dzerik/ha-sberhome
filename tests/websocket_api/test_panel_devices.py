@@ -12,6 +12,59 @@ from .conftest import Panel
 ENABLED = {"enabled_device_uids": ["SN-lamp"]}
 
 
+async def test_stereo_parent_detail_and_speech_lists(hass, setup_sberhome, fake_cloud, panel):
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.stereo_fixtures import DIGEST, cloud_snapshot
+
+    cloud_snapshot(fake_cloud)
+    home = await setup_sberhome(options={"enabled_device_uids": ["cloud-uuid", "a" * 24]})
+    sboom = MockConfigEntry(domain="sboom_ha")
+    sboom.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    pair = devices.async_get_device(identifiers={("sber_stereo_pair", DIGEST)})
+    local = devices.async_get_or_create(
+        config_entry_id=sboom.entry_id, identifiers={("sber_stereo_pair", DIGEST)}, name="SBoom"
+    )
+    player = er.async_get(hass).async_get_or_create(
+        "media_player",
+        "sboom_ha",
+        f"sboom_ha_stereo_{DIGEST}",
+        device_id=local.id,
+        config_entry=sboom,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    rows = {d["device_id"]: d for d in (await panel("get_devices"))["result"]["devices"]}
+    stereo = rows["P"]["stereo"]
+    assert rows["P"]["category"] == "sber_stereo_pair"
+    assert rows["P"]["room_name"] == "Кухня" and not rows["R"]["room_name"]
+    assert stereo["status"] == "confirmed" and stereo["pair_id"] == DIGEST
+    assert stereo["ha_device_id"] == pair.id and stereo["player_entity_id"] == player.entity_id
+    assert stereo["player_device_id"] == local.id
+    assert stereo["player_disabled"] is True
+    assert [(m["channel"], m["device_id"]) for m in stereo["members"]] == [
+        ("left", "L"),
+        ("right", "R"),
+    ]
+    assert "entity_id" not in stereo["members"][1]
+    assert rows["R"]["stereo"]["channel"] == "right" and rows["R"]["stereo"]["parent_id"] == "P"
+    assert (await panel("device_detail", device_id="P"))["result"]["stereo"] == stereo
+    assert (await panel("device_detail", device_id="L"))["result"]["stereo"] == rows["L"]["stereo"]
+    for endpoint in ("voice/status", "tts_surrogate/status", "ttc_surrogate/status"):
+        response = (await panel(endpoint))["result"]["homes"][0]
+        targets = {speaker["id"]: speaker for speaker in response["speakers"]}
+        assert targets.keys() == {"L", "R", "U", "V"}
+        assert targets["R"]["channel"] == "right" and targets["L"]["channel"] == "left"
+        assert "channel" not in targets["U"]
+    cloud_snapshot(fake_cloud, R=None)
+    await home.runtime_data.async_refresh()
+    assert (await panel("device_detail", device_id="P"))["result"]["stereo"] == {
+        "status": "incomplete"
+    }
+    assert "stereo" not in (await panel("device_detail", device_id="L"))["result"]
+
+
 async def test_write_schema_describes_only_writable_attributes(
     hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud, panel: Panel
 ) -> None:

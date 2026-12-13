@@ -14,7 +14,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from ..action_errors import async_error_message
-from ._common import get_coordinator
+from ._common import get_coordinator, stereo_channel
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,13 +30,16 @@ def _name_to_str(name: Any) -> str:
     return str(name.name or name.default_name or "")
 
 
-def _serialize_speaker(dto: Any, device_id: str) -> dict[str, Any]:
+def _serialize_speaker(dto: Any, device_id: str, coord: Any = None) -> dict[str, Any]:
     """DeviceDto + id → JSON-friendly dict для UI."""
     name = _name_to_str(getattr(dto, "name", None)) or device_id
     # `reported_value` — реальный method на DeviceDto; для unit-test mocks
     # (где dto = MagicMock) тоже работает по сигнатуре.
     online = dto.reported_value("online") if hasattr(dto, "reported_value") else None
-    return {"id": device_id, "name": name, "online": online}
+    speaker = {"id": device_id, "name": name, "online": online}
+    if coord is not None and (channel := stereo_channel(coord, dto)):
+        speaker.update(channel=channel, pair_name=coord.devices[dto.parent_id].display_name)
+    return speaker
 
 
 @websocket_api.websocket_command({vol.Required("type"): "sberhome/tts_surrogate/status"})
@@ -63,7 +66,7 @@ async def ws_status_tts_surrogate(
             "scenario_id": None,
             "mode": "native",
             "speakers": [
-                _serialize_speaker(dto, uid)
+                _serialize_speaker(dto, uid, coord)
                 for uid, dto in devices.items()
                 if cache.device_home_id(uid) == home.id
                 and resolve_device_category(dto) == SBER_SPEAKER_CATEGORY
