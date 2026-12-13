@@ -6,6 +6,7 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
@@ -18,21 +19,42 @@ from .const import SPEAKER_MERGE_DOMAIN, STEREO_MERGE_DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 
 
+def sboom_player(
+    hass: HomeAssistant, identifier: tuple[str, str], unique_id: str | None = None
+) -> er.RegistryEntry | None:
+    """HA 2026.8+ can keep one device per config entry for a common identifier."""
+    registry = dr.async_get(hass)
+    matches = getattr(registry, "async_get_devices", None)
+    if callable(matches):
+        devices = matches(identifiers={identifier})
+    else:
+        device = registry.async_get_device(identifiers={identifier})
+        devices = [device] if device else []
+    players = [
+        entity
+        for device in devices
+        for entity in er.async_entries_for_device(
+            er.async_get(hass), device.id, include_disabled_entities=True
+        )
+        if entity.platform == "sboom_ha"
+        and entity.domain == Platform.MEDIA_PLAYER
+        and (unique_id is None or entity.unique_id == unique_id)
+    ]
+    return players[0] if len(players) == 1 else None
+
+
 def member_links(hass: HomeAssistant, serial: str | None) -> dict[str, Any]:
-    """Only registered SBoom players count. A cloud-only device shares the identifier."""
-    if not serial:
+    """Show only a real local player, never a cloud-only device or invented entity ID."""
+    player = sboom_player(hass, (SPEAKER_MERGE_DOMAIN, serial)) if serial else None
+    if not player:
         return {}
-    device = dr.async_get(hass).async_get_device(identifiers={(SPEAKER_MERGE_DOMAIN, serial)})
-    if device is None:
-        return {}
-    links: dict[str, Any] = {"ha_device_id": device.id}
-    for entity in er.async_entries_for_device(
-        er.async_get(hass), device.id, include_disabled_entities=True
-    ):
-        if entity.platform == "sboom_ha" and entity.domain == Platform.MEDIA_PLAYER:
-            links.update(entity_id=entity.entity_id, disabled=entity.disabled)
-            break
-    return links
+    entry = hass.config_entries.async_get_entry(player.config_entry_id or "")
+    return {
+        "ha_device_id": player.device_id,
+        "entity_id": player.entity_id,
+        "disabled": player.disabled,
+        "loaded": bool(entry and entry.state == ConfigEntryState.LOADED),
+    }
 
 
 class _StereoEntity(CoordinatorEntity[SberHomeCoordinator]):

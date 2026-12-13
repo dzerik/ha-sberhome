@@ -55,7 +55,7 @@ async def ws_status_ttc_surrogate(
     # У домов из кэша id всегда непустой — без id StateCache их не хранит.
     for home in cache.get_homes():
         speakers = [
-            _serialize_speaker(dto, device_id)
+            _serialize_speaker(dto, device_id, coord)
             for device_id, dto in devices.items()
             if cache.device_home_id(device_id) == home.id
             and resolve_device_category(dto) == SBER_SPEAKER_CATEGORY

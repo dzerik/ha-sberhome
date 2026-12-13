@@ -83,6 +83,79 @@ async function traceCapture(page, hold = false) {
 }
 
 const record = (page) => page.getByRole("button", { name: "Start recording", exact: true });
+
+test("stereo pair onboarding uses real links and separate speech targets", async (t) => {
+  const page = await openPanel(t, { viewport: { width: 390, height: 844 } });
+  await page.evaluate(async () => {
+    const root = "/custom_components/sberhome/www/components/";
+    await import(root + "sberhome-device-modal.js?v=fixture");
+    await import(root + "sberhome-device-picker.js?v=fixture");
+    const members = [
+      { device_id: "L", name: "Boom", channel: "left", entity_id: "media_player.left", loaded: true },
+      { device_id: "R", name: "Boom", channel: "right" },
+    ];
+    window.rows = [
+      { device_id: "P", category: "sber_stereo_pair", name: "Room pair", enabled: true,
+        room_name: "Kitchen", stereo: { status: "confirmed", members, ha_device_id: "registered" } },
+      ...members.map((m) => ({ device_id: m.device_id, category: "sber_speaker", name: m.name,
+        stereo: { channel: m.channel, parent_id: "P", parent_name: "Room pair" } })),
+    ];
+    window.picker = document.createElement("sberhome-device-picker");
+    window.modal = document.createElement("sberhome-device-modal");
+    picker.hass = modal.hass = {
+      language: "en", areas: {},
+      async callWS(request) {
+        return request.type === "sberhome/device_detail"
+          ? rows.find((d) => d.device_id === request.device_id)
+          : { devices: rows };
+      },
+    };
+    picker.devices = rows;
+    modal.deviceId = "P";
+    document.body.append(picker, modal);
+    voiceStatus.homes[0].speakers.slice(0, 2).forEach((speaker, index) => {
+      Object.assign(speaker, { name: "Boom", pair_name: "Room pair", channel: members[index].channel });
+    });
+  });
+  const modal = page.locator("sberhome-device-modal");
+  await modal.getByText(/SBoom.*\+/).first().waitFor();
+  assert.match(await page.locator("sberhome-device-picker .cell-cat").first().innerText(), /Stereo pair/);
+  assert.equal(await modal.locator('a[href="/config/devices/device/registered"]').count(), 0);
+  await page.evaluate(async () => {
+    Object.assign(rows[0].stereo.members[1], { entity_id: "media_player.right", loaded: true });
+    Object.assign(rows[0].stereo, { player_entity_id: "media_player.stereo", player_disabled: true, player_device_id: "local" });
+    await modal._load();
+  });
+  await modal.locator('a[href="/config/devices/device/local"]').waitFor();
+  await page.evaluate(() => {
+    const original = modal.hass.callWS;
+    modal.hass = { ...modal.hass, async callWS(request) {
+      if (request.type === "sberhome/toggle_device") {
+        return new Promise((resolve) => { window.completeToggle = resolve; });
+      }
+      if (request.type === "sberhome/set_device_area") window.areaChange = request;
+      return original(request);
+    }};
+    modal._selectedAreaId = "livingroom";
+    window.connecting = modal._connect();
+  });
+  assert.equal(await modal.getByRole("button", { name: /Right.*Boom/ }).isDisabled(), true);
+  const area = await page.evaluate(async () => {
+    modal._selectedAreaId = "bedroom";
+    completeToggle({});
+    await connecting;
+    return areaChange;
+  });
+  assert.equal(area.device_id, "P");
+  assert.equal(area.area_id, "livingroom");
+  await modal.getByRole("button", { name: /Right.*Boom/ }).click();
+  await modal.getByRole("button", { name: /Room pair/ }).waitFor();
+  await page.evaluate(() => modal.remove());
+  await openVoice(page);
+  await chooseHome(page);
+  await page.getByRole("checkbox", { name: /Boom.*Left.*Room pair/ }).check();
+  assert.equal(await page.getByRole("checkbox", { name: /Boom.*Right.*Room pair/ }).isChecked(), false);
+});
 const stop = (page) => page.getByRole("button", { name: "Stop recording", exact: true });
 
 async function assertTrackStopped(page) {

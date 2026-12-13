@@ -38,6 +38,40 @@ def coordinator(hass):
     )
 
 
+async def test_pair_is_not_a_speech_destination(hass):
+    from custom_components.sberhome.ttc_surrogate.service import TtcSurrogateService
+    from custom_components.sberhome.voice_commands import VoiceCommandService
+    from tests.stereo_fixtures import snapshot
+
+    coord = coordinator(hass)
+    devices = coord.state_cache.get_all_devices()
+    devices.clear()
+    devices.update(snapshot(U=None, V=None))
+    coord.ttc_surrogates = {}
+    tts = TtsSurrogateService(coord)
+    ttc = TtcSurrogateService(coord)
+    for route in (tts, ttc):
+        with pytest.raises(ServiceValidationError):
+            await route.send("home1", "test", ["L", "P"])
+    with pytest.raises(ServiceValidationError):
+        await VoiceCommandService(coord).async_send_audio(["P"], b"bad")
+    coord.audio.async_speak.assert_not_awaited()
+    for action in ("list", "create", "update", "run"):
+        getattr(coord.client.scenarios, action).assert_not_awaited()
+    await tts.send("home1", "test", None)
+    assert coord.audio.async_speak.await_args_list == [
+        call("b" * 24, "test"),
+        call("a" * 24, "test"),
+    ]
+    coord.ttc_surrogates["home1"] = "existing"
+    await ttc.send("home1", "test", None)
+    scenario = coord.client.scenarios.update.await_args.args[1]
+    assert [
+        t["head_dialog_command_task_data"]["device_id"] for t in scenario["steps"][0]["tasks"]
+    ] == ["R", "L"]
+    coord.client.scenarios.run.assert_awaited_once()
+
+
 async def test_existing_tts_service_dispatches_serials_without_cloud_scenario(hass):
     coord = coordinator(hass)
     await TtsSurrogateService(coord).send("home1", "Привет", ["speaker2", "speaker2"])

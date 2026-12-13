@@ -908,13 +908,15 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.stereo_pairs = index_pairs(
             all_devices, {uid: self.state_cache.device_home_id(uid) for uid in all_devices}
         )
-        # Retain the last confirmed identity for diagnostic states only.
+        # A recreated pair can coexist with its old, empty parent in one response.
+        # Transfer ownership to the confirmed parent before retaining partial states.
         previous = getattr(self, "stereo_bindings", {})
-        self.stereo_bindings = {
-            uid: digest
-            for uid, pair in self.stereo_pairs.items()
-            if (digest := pair.pair_id or previous.get(uid))
-        }
+        bindings = {uid: pair.pair_id for uid, pair in self.stereo_pairs.items() if pair.pair_id}
+        claimed = set(bindings.values())
+        for uid, digest in previous.items():
+            if uid in self.stereo_pairs and uid not in bindings and digest not in claimed:
+                bindings[uid] = digest
+        self.stereo_bindings = bindings
         enabled = self.enabled_device_ids
         self.entities = {
             uid: map_device_to_entities(dto, pair=self.stereo_pairs.get(uid))

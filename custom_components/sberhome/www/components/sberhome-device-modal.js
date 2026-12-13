@@ -13,6 +13,7 @@ import "./sberhome-json-block.js";
 
 // Настройки колонки (таб «🔊 Звук») — грузим с тем же cache-buster `?v=`.
 const _v = new URL(import.meta.url).searchParams.get("v") || "";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 await import(`./sberhome-speaker-settings.js${_v ? `?v=${_v}` : ""}`);
 
 const IMG_BASE = "https://img.iot.sberdevices.ru";
@@ -79,7 +80,7 @@ function attrRangeOrOptions(attr) {
   return "—";
 }
 
-class SberHomeDeviceModal extends LitElement {
+class SberHomeDeviceModal extends Localized(LitElement) {
   static get properties() {
     return {
       hass: { type: Object },
@@ -114,6 +115,8 @@ class SberHomeDeviceModal extends LitElement {
   }
 
   async _load() {
+    const requested = this.deviceId;
+    const token = this._loadToken = Symbol();
     this._detail = null;
     this._deviceSummary = null;
     this._error = "";
@@ -126,6 +129,7 @@ class SberHomeDeviceModal extends LitElement {
         }),
         this.hass.callWS({ type: "sberhome/get_devices" }),
       ]);
+      if (requested !== this.deviceId || token !== this._loadToken) return;
       this._detail = detail;
       this._deviceSummary =
         (devicesResp.devices || []).find((d) => d.device_id === this.deviceId) || null;
@@ -136,6 +140,7 @@ class SberHomeDeviceModal extends LitElement {
         this._matchAreaByRoomName(this._deviceSummary?.room_name) ||
         "";
     } catch (e) {
+      if (requested !== this.deviceId || token !== this._loadToken) return;
       this._error = e.message || String(e);
     }
   }
@@ -182,22 +187,25 @@ class SberHomeDeviceModal extends LitElement {
 
   async _connect() {
     if (!this.deviceId || this._busy) return;
+    const { deviceId, _selectedAreaId: areaId } = this;
+    const topology = this._deviceSummary?.stereo?.status;
     this._busy = true;
     try {
       await this.hass.callWS({
         type: "sberhome/toggle_device",
-        device_id: this.deviceId,
+        device_id: deviceId,
         enabled: true,
       });
       // Ждём пока HA зарегистрирует девайс (entity forward is sync через coord,
       // но для device_registry нужен ~short delay).
       await new Promise((r) => setTimeout(r, 800));
-      if (this._selectedAreaId) {
+      if (deviceId !== this.deviceId) return;
+      if (areaId && (!topology || topology === "confirmed")) {
         try {
           await this.hass.callWS({
             type: "sberhome/set_device_area",
-            device_id: this.deviceId,
-            area_id: this._selectedAreaId,
+            device_id: deviceId,
+            area_id: areaId,
           });
         } catch (err) {
           // Не критично — покажем предупреждение, но девайс всё-таки подключён.
@@ -280,21 +288,57 @@ class SberHomeDeviceModal extends LitElement {
 
   async _refetchIndividual() {
     if (!this.hass || !this.deviceId) return;
+    const { deviceId, _loadToken: token } = this;
     this._toast = "GET /devices/{id}…";
     try {
       const resp = await this.hass.callWS({
         type: "sberhome/refetch_device",
-        device_id: this.deviceId,
+        device_id: deviceId,
       });
+      if (deviceId !== this.deviceId || token !== this._loadToken) return;
       this._detail = { ...this._detail, raw_payload: resp.raw_payload };
       this._tab = "raw";
       this._toast = "Получен свежий payload";
     } catch (e) {
+      if (deviceId !== this.deviceId || token !== this._loadToken) return;
       this._toast = `Ошибка: ${e.message || e}`;
     }
     setTimeout(() => {
       this._toast = "";
     }, 3000);
+  }
+
+  _renderStereo(summary) {
+    const s = summary.stereo;
+    if (!s) return "";
+    if (s.channel) {
+      return html`<div class="stereo">
+        <button ?disabled=${this._busy} @click=${() => { this.deviceId = s.parent_id; }}>
+          ${this.t(`stereo.${s.channel}`)} · ${s.parent_name || this.t("stereo.title")}
+        </button>
+      </div>`;
+    }
+    const members = s.members || [];
+    const ready = members.length === 2 && members.every((m) => m.loaded);
+    const playerDevice = s.player_device_id || s.ha_device_id;
+    return html`<section class="stereo">
+      <h3>${this.t("stereo.title")}${summary.room_name ? ` · ${summary.room_name}` : ""}</h3>
+      ${s.status !== "confirmed" ? html`<p>${this.t(`stereo.${s.status}`)}</p>` : ""}
+      ${members.map((m) => html`
+        <div>
+          <button ?disabled=${this._busy} @click=${() => { this.deviceId = m.device_id; }}>
+            ${this.t(`stereo.${m.channel}`)} · ${m.name}
+          </button>
+          <span>${this.t(!m.entity_id ? "stereo.add" : m.loaded ? "stereo.linked" : "stereo.offline")}</span>
+        </div>
+      `)}
+      ${ready && playerDevice && s.player_entity_id ? html`
+        <a href=${`/config/devices/device/${encodeURIComponent(playerDevice)}`}>
+          ${this.t(s.player_disabled ? "stereo.enable" : "stereo.open")}
+        </a>
+      ` : ""}
+      ${s.status === "confirmed" && !s.player_entity_id ? html`<p>${this.t("stereo.player")}</p>` : ""}
+    </section>`;
   }
 
   _renderConnection(raw) {
@@ -307,6 +351,7 @@ class SberHomeDeviceModal extends LitElement {
       : null;
     return html`
       <div class="conn-card">
+        ${this._renderStereo(summary)}
         <div class="status-row">
           <span
             class="status-pill ${isEnabled ? "on" : "off"}"
@@ -462,7 +507,7 @@ class SberHomeDeviceModal extends LitElement {
     const owner = raw.owner_info || {};
     const rows = [
       ["Имя", raw.name?.name || this._detail.name],
-      ["Категория", this._detail.category],
+      ["Категория", this._detail.category === "sber_stereo_pair" ? this.t("stereo.title") : this._detail.category],
       ["Комната", this._deviceSummary?.room_name],
       ["Группы", (this._deviceSummary?.groups || []).map((g) => g.name).join(", ")],
       ["Тип устройства", raw.device_type_name],
@@ -790,6 +835,15 @@ class SberHomeDeviceModal extends LitElement {
         margin-bottom: 8px;
         flex-wrap: wrap;
       }
+      .stereo { margin-block: 0 16px; overflow-wrap: anywhere; }
+      .stereo h3 { margin: 0 0 8px; }
+      .stereo div { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-block: 8px; }
+      .stereo button, .stereo a {
+        color: var(--primary-color); cursor: pointer; text-decoration: underline;
+        background: none; border: 0; padding: 6px 0; font: inherit; text-align: left;
+      }
+      .stereo span, .stereo p { color: var(--secondary-text-color); font-size: 13px; }
+      .stereo button:disabled { opacity: .6; cursor: wait; }
       .status-pill {
         padding: 4px 10px;
         border-radius: 12px;

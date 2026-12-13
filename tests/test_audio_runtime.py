@@ -75,6 +75,31 @@ def audio_setup(hass):
     return manager, entry, backend, sessions, codecs
 
 
+async def test_virtual_parent_is_never_an_audio_endpoint(audio_setup):
+    from custom_components.sberhome.audio import AudioError
+    from tests.stereo_fixtures import snapshot
+
+    manager, _, backend, sessions, _ = audio_setup
+    manager.coordinator.devices = snapshot()
+    manager.coordinator.stereo_pairs = {"P": object()}
+    manager.coordinator.staros_devices = [
+        SimpleNamespace(serial_number="cloud-uuid", product="sberboom-r2", name="Cloud"),
+    ]
+    backend.async_devices.return_value.extend(
+        [
+            SimpleNamespace(serial="cloud-uuid", product="sberboom-r2"),
+            SimpleNamespace(serial="fake", product="stereopair"),
+        ]
+    )
+    await manager.async_refresh_devices()
+    assert set(manager.states) == {"SN1"}
+    for serial in ("cloud-uuid", "fake"):
+        with pytest.raises(AudioError):
+            await manager.async_speak(serial, "hello")
+    assert not sessions
+    await manager.async_close()
+
+
 async def test_enable_is_silent_and_persists_identity(audio_setup):
     manager, entry, _, sessions, codecs = audio_setup
     await manager.async_refresh_devices()

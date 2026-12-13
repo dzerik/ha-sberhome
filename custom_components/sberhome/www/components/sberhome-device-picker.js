@@ -7,10 +7,13 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 
+const { Localized, speakerLabel } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+
 const IMG_BASE = "https://img.iot.sberdevices.ru";
 
 // MDI иконки fallback по HA-категории (если у устройства нет Sber photo).
 const CATEGORY_MDI = {
+  sber_stereo_pair: "mdi:speaker-multiple",
   light: "mdi:lightbulb",
   switch: "mdi:toggle-switch",
   socket: "mdi:power-socket-eu",
@@ -48,7 +51,16 @@ function sberIconUrl(iconPath) {
   return iconPath.startsWith("http") ? iconPath : `${IMG_BASE}${iconPath}`;
 }
 
-class SberHomeDevicePicker extends LitElement {
+class SberHomeDevicePicker extends Localized(LitElement) {
+  _categoryName(category) {
+    return category === "sber_stereo_pair" ? this.t("stereo.title") : category;
+  }
+
+  _deviceName(device) {
+    return speakerLabel(this.hass, {
+      name: device.name, channel: device.stereo?.channel, pair_name: device.stereo?.parent_name,
+    });
+  }
   static get properties() {
     return {
       hass: { type: Object },
@@ -85,7 +97,8 @@ class SberHomeDevicePicker extends LitElement {
       list = list.filter(
         (d) =>
           (d.name || "").toLowerCase().includes(f) ||
-          (d.category || "").toLowerCase().includes(f) ||
+          (this._categoryName(d.category) || "").toLowerCase().includes(f) ||
+          (this._deviceName(d) || "").toLowerCase().includes(f) ||
           (d.room_name || "").toLowerCase().includes(f) ||
           (d.image_set_type || "").toLowerCase().includes(f)
       );
@@ -362,7 +375,7 @@ class SberHomeDevicePicker extends LitElement {
         />
         <select @change=${(e) => (this._categoryFilter = e.target.value)} .value=${this._categoryFilter}>
           <option value="">Все категории</option>
-          ${categories.map((c) => html`<option value=${c}>${c}</option>`)}
+          ${categories.map((c) => html`<option value=${c}>${this._categoryName(c)}</option>`)}
         </select>
         <span class="counter">${enabledCount} / ${list.length} подключено</span>
       </div>
@@ -402,7 +415,7 @@ class SberHomeDevicePicker extends LitElement {
                     >
                       <td class="icon-cell cell-icon">${this._renderDeviceIcon(d)}</td>
                       <td class="cell-name">
-                        <a class="device-link">${d.name}</a>
+                        <a class="device-link">${this._deviceName(d)}</a>
                       </td>
                       <td class="cell-room">
                         ${d.room_name
@@ -418,7 +431,7 @@ class SberHomeDevicePicker extends LitElement {
                       </td>
                       <td class="cell-cat">
                         <span class="badge ${d.category ? "" : "unknown"}">
-                          ${d.category || "unknown"}
+                          ${this._categoryName(d.category) || "unknown"}
                         </span>
                       </td>
                       <td class="cell-status">

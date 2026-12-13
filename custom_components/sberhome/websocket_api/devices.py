@@ -12,9 +12,10 @@ from homeassistant.helpers import entity_registry as er
 from ..aiosber.dto.device import DeviceDto
 from ..aiosber.dto.union import UnionType
 from ..attr_labels import attr_label
-from ..const import DOMAIN
+from ..const import DOMAIN, STEREO_MERGE_DOMAIN
 from ..sbermap import resolve_device_category
-from ._common import find_ha_device, get_coordinator
+from ..stereo_entities import member_links, sboom_player
+from ._common import find_ha_device, get_coordinator, stereo_channel
 
 
 def _reported_value(av: dict[str, Any]) -> Any:
@@ -62,6 +63,8 @@ def ws_device_write_schema(
 
     raw = coord.state_cache.get_raw_payload(msg["device_id"]) or {}
     writable = {c.get("key") for c in (raw.get("commands") or []) if c.get("key")}
+    if msg["device_id"] in getattr(coord, "stereo_pairs", {}):
+        writable.clear()
     current = {av.get("key"): _reported_value(av) for av in (raw.get("reported_state") or [])}
     lang = hass.config.language or "ru"
 
@@ -175,6 +178,47 @@ def _serialize(value: Any) -> Any:
     return str(value)
 
 
+def _stereo_fields(hass: HomeAssistant, coord: Any, uid: str, dto: DeviceDto) -> dict[str, Any]:
+    if channel := stereo_channel(coord, dto):
+        parent = coord.devices[dto.parent_id]
+        return {
+            "stereo": {
+                "channel": channel,
+                "parent_id": dto.parent_id,
+                "parent_name": parent.display_name,
+            }
+        }
+    if uid not in getattr(coord, "stereo_pairs", {}):
+        return {}
+    pair = coord.stereo_pairs[uid]
+    if not pair.pair_id:
+        return {"stereo": {"status": pair.status}}
+    members = []
+    for channel, child_id in pair.members:
+        member = coord.devices[child_id]
+        members.append(
+            {
+                "device_id": child_id,
+                "channel": channel,
+                "name": member.display_name,
+                **member_links(hass, member.serial_number),
+            }
+        )
+    data = {"status": pair.status, "pair_id": pair.pair_id, "members": members}
+    if device := find_ha_device(hass, coord, uid):
+        data["ha_device_id"] = device.id
+    player = sboom_player(
+        hass, (STEREO_MERGE_DOMAIN, pair.pair_id), f"sboom_ha_stereo_{pair.pair_id}"
+    )
+    if player:
+        data.update(
+            player_entity_id=player.entity_id,
+            player_disabled=player.disabled,
+            player_device_id=player.device_id,
+        )
+    return {"stereo": data}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "sberhome/get_devices"})
 @callback
 def ws_get_devices(
@@ -209,6 +253,7 @@ def ws_get_devices(
         out.append(
             {
                 "device_id": device_id,
+                **_stereo_fields(hass, coord, device_id, dto),
                 "name": dto.display_name or device_id,
                 "image_set_type": dto.image_set_type,
                 "category": category,
@@ -279,6 +324,7 @@ def ws_device_detail(
         msg["id"],
         {
             "device_id": device_id,
+            **_stereo_fields(hass, coord, device_id, dto),
             "name": dto.display_name,
             "image_set_type": dto.image_set_type,
             "category": resolve_device_category(dto),

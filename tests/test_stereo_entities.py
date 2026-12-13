@@ -16,6 +16,67 @@ IDENTIFIERS = {("sber_stereo_pair", DIGEST)}
 ONLY_PARENT = {CONF_ENABLED_DEVICE_UIDS: ["cloud-uuid"]}
 
 
+async def test_recreated_parent_wins_over_stale_incomplete_parent(hass, setup_sberhome, fake_cloud):
+    cloud_snapshot(fake_cloud)
+    home = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: ["cloud-uuid", "next-uuid"]})
+    coord = home.runtime_data
+    before = entity(hass)
+    cloud_snapshot(
+        fake_cloud,
+        P2=parent(id="P2", serial_number="next-uuid"),
+        L=member(parent="P2"),
+        R=member("R", "b" * 24, "right", "P2"),
+    )
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.stereo_bindings == {"P2": DIGEST}
+    assert hass.states.get(before).state == "confirmed"
+    await coord.async_disable_device("P")
+    await hass.async_block_till_done()
+    assert entity(hass) == before and hass.states.get(before).state == "confirmed"
+
+
+async def test_scoped_registry_links_local_player_but_only_modifies_own_device(
+    hass, setup_sberhome, fake_cloud, monkeypatch
+):
+    """HA 2026.8+ stores separate devices, even with a common identifier."""
+    from custom_components.sberhome.websocket_api.devices import _stereo_fields
+
+    cloud_snapshot(fake_cloud)
+    home = await setup_sberhome(options=ONLY_PARENT)
+    coord = home.runtime_data
+    devices = dr.async_get(hass)
+    own = find_ha_device(hass, coord, "P")
+    other = MockConfigEntry(domain="sboom_ha")
+    other.add_to_hass(hass)
+    local = devices.async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("test", "local")}, name="Local"
+    )
+    player = er.async_get(hass).async_get_or_create(
+        "media_player",
+        "sboom_ha",
+        f"sboom_ha_stereo_{DIGEST}",
+        config_entry=other,
+        device_id=local.id,
+    )
+    with monkeypatch.context() as scoped:
+
+        def all_devices(*, identifiers):
+            return [own, local] if identifiers == IDENTIFIERS else []
+
+        def by_identifier(identifier, entry_id):
+            assert entry_id == home.entry_id
+            return own if identifier in IDENTIFIERS else None
+
+        scoped.setattr(devices, "async_get_devices", all_devices, raising=False)
+        scoped.setattr(devices, "async_get_device_by_identifier", by_identifier, raising=False)
+        details = _stereo_fields(hass, coord, "P", coord.devices["P"])["stereo"]
+        assert details["ha_device_id"] == own.id and details["player_device_id"] == local.id
+        assert details["player_entity_id"] == player.entity_id
+        await coord.async_disable_device("P")
+    assert not devices.async_get(own.id) and devices.async_get(local.id)
+
+
 async def test_speaker_unlink_preserves_sboom_and_legacy_select(hass, setup_sberhome, fake_cloud):
     cloud_snapshot(fake_cloud)
     home = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: ["cloud-uuid", "a" * 24]})
@@ -65,9 +126,18 @@ async def test_shared_device_in_both_setup_orders(hass, setup_sberhome, fake_clo
     pair = find_ha_device(hass, coordinator, "P")
     assert pair and pair.identifiers == IDENTIFIERS
     assert registry.async_get_device(identifiers={(DOMAIN, "cloud-uuid")}) is None
-    assert create().id == pair.id
+    local = create()
+    scoped = hasattr(registry, "async_get_devices")
+    if scoped:
+        assert pair.id != local.id
+        assert {d.id for d in registry.async_get_devices(identifiers=IDENTIFIERS)} == {
+            pair.id,
+            local.id,
+        }
+    else:
+        assert pair.id == local.id
     # HA applies suggested_area at creation only. An existing area is user's choice.
-    assert bool(pair.area_id) is not sboom_first
+    assert bool(pair.area_id) == (scoped or not sboom_first)
     assert "P" not in coordinator._hub_device_ids()
     sensor = entity(hass)
     state = hass.states.get(sensor)

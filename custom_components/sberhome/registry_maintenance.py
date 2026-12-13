@@ -29,15 +29,25 @@ from .identity import device_match_keys
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.device_registry import DeviceRegistry
+    from homeassistant.helpers.device_registry import DeviceEntry, DeviceRegistry
 
     from .aiosber import StateCache
+
+
+def lookup_device(
+    registry: DeviceRegistry, identifier: tuple[str, str], entry_id: str
+) -> DeviceEntry | None:
+    """Scope edits to SberHome even when another integration has the same identifier."""
+    scoped = getattr(registry, "async_get_device_by_identifier", None)
+    if callable(scoped) and entry_id:
+        return scoped(identifier, entry_id)
+    return registry.async_get_device(identifiers={identifier})
 
 
 def _unlink(hass: HomeAssistant, registry: DeviceRegistry, device_id: str, entry_id: str) -> None:
     """Keep local SBoom players and their registry settings on shared devices."""
     device = registry.async_get(device_id)
-    if device and len(device.config_entries) > 1:
+    if device and not getattr(device, "config_entry_id", None) and len(device.config_entries) > 1:
         from homeassistant.helpers import entity_registry as er
 
         entities = er.async_get(hass)
@@ -177,8 +187,11 @@ def remove_unlinked_devices(
     device_reg = dr.async_get(hass)
     for uid, digest in stereo_bindings.items():
         if not removed_ids.isdisjoint(device_match_keys(state_cache.get_device(uid), uid)):
-            pair = device_reg.async_get_device(identifiers={(STEREO_MERGE_DOMAIN, digest)})
-            if pair and entry_id in pair.config_entries:
+            pair = lookup_device(device_reg, (STEREO_MERGE_DOMAIN, digest), entry_id)
+            if pair and (
+                getattr(pair, "config_entry_id", None) == entry_id
+                or entry_id in pair.config_entries
+            ):
                 _unlink(hass, device_reg, pair.id, entry_id)
     for sber_device_id in removed_ids:
         dto = state_cache.get_device(sber_device_id)
@@ -191,7 +204,7 @@ def remove_unlinked_devices(
         candidates.append(sber_device_id)
 
         for ident in candidates:
-            device_entry = device_reg.async_get_device(identifiers={(DOMAIN, ident)})
+            device_entry = lookup_device(device_reg, (DOMAIN, ident), entry_id)
             if device_entry is not None:
                 _unlink(hass, device_reg, device_entry.id, entry_id)
                 LOGGER.info(

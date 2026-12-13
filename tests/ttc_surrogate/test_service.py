@@ -88,6 +88,8 @@ async def test_create_without_speakers_raises():
 
 async def test_send_happy_path_update_then_run():
     coord = _make_coord_with_home("home-1")
+    coord.state_cache.get_all_devices.return_value = {"spk-1": _speaker()}
+    coord.state_cache.device_home_id.return_value = "home-1"
     coord.ttc_surrogates["home-1"] = "cached-sc"
     svc = TtcSurrogateService(coord)
 
@@ -104,6 +106,10 @@ async def test_send_happy_path_update_then_run():
 
 async def test_send_multiple_speakers_multiple_tasks():
     coord = _make_coord_with_home("home-1")
+    coord.state_cache.get_all_devices.return_value = {
+        uid: _speaker(uid) for uid in ("spk-1", "spk-2")
+    }
+    coord.state_cache.device_home_id.return_value = "home-1"
     coord.ttc_surrogates["home-1"] = "cached-sc"
     svc = TtcSurrogateService(coord)
 
@@ -115,6 +121,17 @@ async def test_send_multiple_speakers_multiple_tasks():
         "spk-1",
         "spk-2",
     }
+
+
+async def test_explicit_target_rejected_after_cache_loss():
+    from homeassistant.exceptions import ServiceValidationError
+
+    coord = _make_coord_with_home("home-1")
+    coord.ttc_surrogates["home-1"] = "existing"
+    with pytest.raises(ServiceValidationError):
+        await TtcSurrogateService(coord).send("home-1", "test", ["P"])
+    coord.client.scenarios.update.assert_not_awaited()
+    coord.client.scenarios.run.assert_not_awaited()
 
 
 async def test_send_no_device_ids_raises():

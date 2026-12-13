@@ -94,12 +94,18 @@ def test_position_uses_reported_enum():
 
 **Файлы** — `C/websocket_api/{devices,tts_surrogate,ttc_surrogate,voice}.py`, `C/www/components/sberhome-{device-picker,device-modal,voice-view,tts-view,ttc-view}.js`, `C/www/i18n/dicts.js`, `C/{audio,voice_commands}.py`, `C/{tts_surrogate,ttc_surrogate}/service.py`. Тесты в `tests/websocket_api/test_panel_devices.py`, `tests/test_voice_commands.py`, `tests/tts_surrogate/test_service.py`, `tests/frontend/voice-panel.test.cjs`.
 
-- [ ] Для P с выключенным импортом R проверить ответ `get_devices` и `device_detail`. Ожидаемые добавочные поля в администраторском WS для подтверждённой пары приведены ниже. На физическом устройстве вернуть роль и ссылку на P. При неполном составе отправлять только известные поля и статус.
+- [x] Для P с выключенным импортом R проверить ответ `get_devices` и `device_detail`. Ожидаемые добавочные поля в администраторском WS для подтверждённой пары приведены ниже. На физическом устройстве вернуть роль и ссылку на P. При неполном составе отправлять только известные поля и статус.
 
 ```json
 {"category":"sber_stereo_pair","stereo":{"status":"confirmed","pair_id":"504644658c6af35ed0548beb","members":[{"device_id":"L","channel":"left"},{"device_id":"R","channel":"right"}]}}
 ```
 
-- [ ] Выполнить `pytest --no-cov tests/websocket_api tests/test_voice_commands.py tests/tts_surrogate tests/test_audio_runtime.py`. До реализации поле stereo отсутствует. Добавить в панель строку «Стереопара», комнату P и ссылки «Левая»/«Правая». Оставить собственную комнату детей как есть. Не выводить команды сырого редактора как штатные медиакнопки.
-- [ ] Переиспользовать общий формат подписи для целей речи. Проверить, что P исключена из TTS, TTC, Voice, SberCast discovery и списка хабов, в том числе при явно переданном ID. Для адресата P отказ до создания сценария или отправки. Проверить реальные прежние маршруты L/R и «весь дом» с mocks, зафиксировать количество вызовов. Отдельный тест на железе должен установить, звучит ли одна адресная реплика на двух каналах. Не менять семантику рассылки до этого замера.
-- [ ] Запустить `node --test tests/frontend/voice-panel.test.cjs` с Chromium по настройке CI, `pytest` (≥99%), `ruff check custom_components/sberhome tests`, `ruff format --check custom_components/sberhome tests` и `mypy custom_components/sberhome`. В USAGE.md описать включение P и роль SBoom. Зафиксировать `feat: показывать участников стереопары в панели SberHome`.
+- [x] Выполнить `pytest --no-cov tests/websocket_api tests/test_voice_commands.py tests/tts_surrogate tests/test_audio_runtime.py`. До реализации поле stereo отсутствует. Добавить в панель строку «Стереопара», комнату P и ссылки «Левая»/«Правая». Оставить собственную комнату детей как есть. Не выводить команды сырого редактора как штатные медиакнопки.
+- [x] Переиспользовать общий формат подписи для целей речи. Проверить, что P исключена из TTS, TTC, Voice, SberCast discovery и списка хабов, в том числе при явно переданном ID. Для адресата P отказ до создания сценария или отправки. Проверить реальные прежние маршруты L/R и «весь дом» с mocks, зафиксировать количество вызовов.
+- [x] Запустить `node --test tests/frontend/voice-panel.test.cjs` с Chromium по настройке CI, `pytest` (≥99%), `ruff check custom_components/sberhome tests`, `ruff format --check custom_components/sberhome tests` и `mypy custom_components/sberhome`. В USAGE.md описать включение P и роль SBoom. Зафиксировать `feat: показывать участников стереопары в панели SberHome`.
+
+### Проверки и аппаратная приёмка
+
+- [x] В HA 2026.2.3 проверена общая запись устройства, в HA 2026.8.1 проверены раздельные записи двух интеграций с одинаковым идентификатором. В обоих случаях 28 проверок реестра, выбора и панели прошли. Ссылка ведёт на устройство плеера, снятие импорта сохраняет отключённый пользователем плеер.
+- [x] Полный прогон на HA 2026.2.3 прошёл с покрытием 99,13%. В Chromium прошли 18 сценариев, включая переходы между сторонами и защиту от смены комнаты во время подключения.
+- [ ] На реальной стереопаре проверить, звучит ли одна адресная реплика на двух каналах. Не менять семантику рассылки до этого замера.

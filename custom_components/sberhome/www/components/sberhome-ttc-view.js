@@ -1,6 +1,8 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 
+const { speakerLabel } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+
 /**
  * 🧪 EXPERIMENTAL — TTC surrogate UI tab (команда ассистенту).
  * Третий segment в Automations panel. Статус surrogate-сценариев per home,
@@ -375,7 +377,7 @@ export class SberhomeTtcView extends LitElement {
                     style="cursor:pointer;"
                     @click=${() => this._toggleSpeaker(s.id)}
                   >
-                    ${speakerIds.has(s.id) ? "☑" : "☐"} ${s.name}
+                    ${speakerIds.has(s.id) ? "☑" : "☐"} ${speakerLabel(this.hass, s)}
                   </span>
                 `
               )}
