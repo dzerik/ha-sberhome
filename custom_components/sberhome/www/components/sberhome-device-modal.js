@@ -9,8 +9,8 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import "./sberhome-json-block.js";
 import { panelBase, tabList } from "../panel-ui.js";
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 // Настройки колонки (таб «🔊 Звук») — грузим с тем же cache-buster `?v=`.
 const _v = new URL(import.meta.url).searchParams.get("v") || "";

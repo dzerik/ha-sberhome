@@ -31,8 +31,8 @@ await Promise.all([
 ]);
 
 import { LitElement, html, css } from "./lit-base.js";
-import { Localized } from "./i18n/index.js";
 import { icon, panelBase, tabList } from "./panel-ui.js";
+const { Localized } = await import(`./i18n/index.js${_q}`);
 
 // Inline (вместо импорта из switcher) — иначе модуль загрузится дважды:
 // один раз через dynamic import с `?v=` querystring, второй раз через

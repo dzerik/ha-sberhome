@@ -281,7 +281,7 @@ def test_cut_json_has_a_copy_button_in_front(name: str, shown: str) -> None:
     cut = src.index(shown)
     button = src.rfind("<sberhome-copy-button", 0, cut)
     assert button != -1 and src.count("\n", button, cut) <= 1, name
-    assert 'import "./sberhome-copy-button.js";' in src
+    assert "import(`./sberhome-copy-button.js${" in src
 
 
 def test_report_copy_opens_the_report() -> None:

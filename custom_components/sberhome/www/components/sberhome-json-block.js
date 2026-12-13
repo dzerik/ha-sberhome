@@ -10,7 +10,7 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { Localized } from "../i18n/index.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 /** Строк в свёрнутом виде. */
 export const COLLAPSED_LINES = 14;

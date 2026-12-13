@@ -19,7 +19,7 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 import { monitorStyles, panelBase } from "../panel-ui.js";
-import { Localized } from "../i18n/index.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 class SberHomeStateDiffView extends Localized(LitElement) {
   static get properties() {

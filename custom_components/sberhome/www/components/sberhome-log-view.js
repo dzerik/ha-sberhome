@@ -9,8 +9,8 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 import { monitorStyles, panelBase } from "../panel-ui.js";
-import { Localized } from "../i18n/index.js";
-import "./sberhome-json-block.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 async function copyJson(obj) {
   const text = JSON.stringify(obj, null, 2);

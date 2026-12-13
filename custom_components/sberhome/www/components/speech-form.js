@@ -1,7 +1,7 @@
 /** Shared target picker and editor for native speech and assistant commands. */
 import { LitElement, html, css, nothing } from "../lit-base.js";
 import { icon, panelBase } from "../panel-ui.js";
-import { copyText } from "./sberhome-json-block.js";
+const { copyText } = await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 const { Localized, speakerLabel } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 

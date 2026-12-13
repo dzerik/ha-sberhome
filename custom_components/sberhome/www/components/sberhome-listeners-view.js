@@ -8,8 +8,8 @@
  */
 
 import { LitElement, html } from "../lit-base.js";
-import { Localized } from "../i18n/index.js";
 import { listStyles, panelBase, searchField } from "../panel-ui.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 export class SberhomeListenersView extends Localized(LitElement) {
   static get properties() {

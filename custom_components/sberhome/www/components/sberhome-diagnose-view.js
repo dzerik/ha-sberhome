@@ -15,8 +15,8 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 import { monitorStyles, panelBase } from "../panel-ui.js";
-import { Localized } from "../i18n/index.js";
-import "./sberhome-json-block.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 /** Вердикты, для которых есть перевод ``diagnose.verdict.*``. */
 const VERDICTS = new Set(["ok", "warning", "broken"]);

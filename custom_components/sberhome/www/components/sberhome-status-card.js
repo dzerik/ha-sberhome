@@ -9,7 +9,7 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 import { panelBase } from "../panel-ui.js";
-import { Localized } from "../i18n/index.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 export class SberHomeStatusCard extends Localized(LitElement) {
   static get properties() {

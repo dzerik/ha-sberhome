@@ -11,8 +11,8 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { Localized } from "../i18n/index.js";
-import { copyText } from "./sberhome-json-block.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+const { copyText } = await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 /** Сколько миллисекунд на кнопке виден ✓ / ✗. */
 const FEEDBACK_MS = 1500;

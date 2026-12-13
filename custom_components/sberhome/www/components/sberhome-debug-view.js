@@ -9,8 +9,8 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { panelBase, tabList } from "../panel-ui.js";
-import { Localized, backendErrorMessage } from "../i18n/index.js";
-import "./sberhome-json-block.js";
+const { Localized, backendErrorMessage } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 // Форма по возможностям устройства (device_write_schema) — та же, что в
 // редакторе сценариев. Генерирует desired_state из виджетов.

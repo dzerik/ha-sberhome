@@ -208,6 +208,38 @@ async function assertRevoked(page, url) {
   }, url), true);
 }
 
+test("panel upgrade uses the release dictionary even when the unversioned one is stale", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(3000);
+  const dictionaries = [];
+  page.on("request", request => {
+    const asset = new URL(request.url());
+    if (asset.pathname.endsWith("/i18n/dicts.js")) dictionaries.push(asset.search);
+  });
+  // Simulate the cached dictionary from before the automation.* keys were added.
+  await page.route("**/i18n/dicts.js", route => route.fulfill({
+    contentType: "text/javascript", body: "export const DICTS = {ru: {}, en: {}};",
+  }));
+  await page.goto(url);
+  await page.evaluate(async () => {
+    await import("/custom_components/sberhome/www/sberhome-panel.js?v=fixture");
+    const root = document.createElement("sberhome-panel");
+    root.hass = { ...panel.hass, language: "ru", async callWS(request) {
+      if (request.type === "sberhome/intents/list") return {
+        intents: [{ id: "one", name: "Утро", enabled: true, phrases: ["Доброе утро"], actions: [{}] }],
+      };
+      return {};
+    } };
+    root._tab = 1;
+    panel.replaceWith(root);
+  });
+  const row = page.locator("sberhome-intents-view .item-meta").first();
+  assert.match(await row.innerText(), /Действий: 1/);
+  assert.equal(await page.getByRole("button", { name: "Новый сценарий" }).count(), 1);
+  assert.deepEqual(dictionaries, ["?v=fixture"]);
+});
+
 test("main navigation, filters and nested tabs work at mobile width", async (t) => {
   const page = await openPanel(t, { viewport: { width: 320, height: 740 } });
   const errors = [];

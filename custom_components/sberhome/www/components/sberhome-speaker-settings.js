@@ -12,7 +12,7 @@
 
 import { LitElement, css, html } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
-import { Localized } from "../i18n/index.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 export class SberhomeSpeakerSettings extends Localized(LitElement) {
   static get properties() {

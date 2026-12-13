@@ -14,7 +14,7 @@
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
 import { monitorStyles, panelBase, tabList } from "../panel-ui.js";
-import { Localized } from "../i18n/index.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 /** Уровни замечаний, для которых есть перевод ``validation.severity.*``. */
 const SEVERITIES = new Set(["warning", "info"]);
