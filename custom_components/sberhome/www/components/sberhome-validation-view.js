@@ -13,6 +13,7 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { monitorStyles, panelBase, tabList } from "../panel-ui.js";
 import { Localized } from "../i18n/index.js";
 
 /** Уровни замечаний, для которых есть перевод ``validation.severity.*``. */
@@ -124,7 +125,7 @@ class SberHomeValidationView extends Localized(LitElement) {
         <div class="header">
           <h2>${this.t("validation.title")}</h2>
           <div class="toolbar">
-            <button class="btn-danger"
+            <button class="sh-action danger"
               ?disabled=${this._recent.length === 0}
               @click=${this._clear}>
               ${this.t("validation.clear")}
@@ -137,17 +138,15 @@ class SberHomeValidationView extends Localized(LitElement) {
           <span class="hint">${this.t("validation.hint")}</span>
         </div>
         ${this._error ? html`<div class="error">${this._error}</div>` : ""}
-        <div class="tabs">
-          <button class="tab ${this._tab === "by_device" ? "active" : ""}"
-            @click=${() => { this._tab = "by_device"; }}>
-            ${this.t("validation.tab_by_device")}
-          </button>
-          <button class="tab ${this._tab === "timeline" ? "active" : ""}"
-            @click=${() => { this._tab = "timeline"; }}>
-            ${this.t("validation.tab_timeline")}
-          </button>
+        ${tabList({ id: "validation", label: this.t("validation.title"), active: this._tab,
+          tabs: [
+            { id: "by_device", label: this.t("validation.tab_by_device") },
+            { id: "timeline", label: this.t("validation.tab_timeline") },
+          ],
+          select: (id) => { this._tab = id; } })}
+        <div id="validation" role="tabpanel" aria-labelledby=${"validation-" + this._tab}>
+          ${this._tab === "by_device" ? this._renderByDevice() : this._renderTimeline()}
         </div>
-        ${this._tab === "by_device" ? this._renderByDevice() : this._renderTimeline()}
       </div>
     `;
   }
@@ -226,22 +225,8 @@ class SberHomeValidationView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; }
-      .section {
-        background: var(--card-background-color, #fff);
-        border-radius: var(--ha-card-border-radius, 12px);
-        box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.1));
-        padding: 16px;
-        margin-bottom: 16px;
-      }
-      .header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 8px;
-      }
-      h2 { margin: 0; font-size: 1.1em; font-weight: 500; color: var(--primary-text-color); }
+    return [mobileBase, panelBase, monitorStyles, css`
+
       .summary { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
       .chip {
         padding: 2px 10px;
@@ -251,34 +236,10 @@ class SberHomeValidationView extends Localized(LitElement) {
       }
       .chip-warning { background: rgba(255, 152, 0, 0.15); color: var(--warning-color, #ff9800); }
       .chip-info { background: rgba(3, 169, 244, 0.15); color: var(--primary-color, #03a9f4); }
-      .hint {
-        color: var(--secondary-text-color);
-        font-size: 0.8em;
-        margin-left: 8px;
-      }
-      .btn-danger {
-        background: var(--error-color, #f44336);
-        color: white;
-        border: none;
-        border-radius: 4px;
-        padding: 4px 12px;
-        cursor: pointer;
-        font-size: 0.85em;
-      }
-      .btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
+
       .error { color: var(--error-color, #f44336); margin-bottom: 8px; font-size: 0.9em; }
       .empty { color: var(--secondary-text-color); font-style: italic; padding: 12px; text-align: center; }
-      .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--divider-color); margin-bottom: 8px; }
-      .tab {
-        background: none;
-        border: none;
-        border-bottom: 2px solid transparent;
-        padding: 6px 14px;
-        color: var(--secondary-text-color);
-        font-size: 0.85em;
-        cursor: pointer;
-      }
-      .tab.active { color: var(--primary-text-color); border-bottom-color: var(--primary-color, #03a9f4); }
+      .sh-tabs { margin-bottom: 8px; }
       /* Длинные ключи и id прокручиваются внутри карточки, а не расширяют страницу. */
       .table-scroll { overflow-x: auto; }
       .issue-table { width: 100%; border-collapse: collapse; font-size: 0.8em; }
@@ -316,7 +277,7 @@ class SberHomeValidationView extends Localized(LitElement) {
         clip: rect(0 0 0 0);
         white-space: nowrap;
       }
-    `, mobileBase];
+    `];
   }
 }
 

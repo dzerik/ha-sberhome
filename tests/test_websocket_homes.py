@@ -96,6 +96,23 @@ class TestGetHomes:
         names = {h["name"] for h in result["homes"]}
         assert names == {"Мой дом", "Дача"}
 
+    def test_renamed_presence_switch_uses_registry(self, hass, connection):
+        coord = _coord_with_cache(_multi_home_cache())
+        registry = MagicMock()
+        registry.async_get_entity_id.side_effect = lambda domain, platform, uid: {
+            ("switch", "sberhome", "sberhome_at_home_home-main"): "switch.renamed"
+        }.get((domain, platform, uid))
+        with (
+            patch(
+                "custom_components.sberhome.websocket_api.rooms.get_coordinator", return_value=coord
+            ),
+            patch("homeassistant.helpers.entity_registry.async_get", return_value=registry),
+        ):
+            ws_get_homes(hass, connection, {"id": 6})
+        homes = connection.send_result.call_args[0][1]["homes"]
+        entities = {h["id"]: h["at_home_entity_id"] for h in homes}
+        assert entities == {"home-main": "switch.renamed", "home-dacha": None}
+
     def test_marks_first_home_as_default(self, hass, connection):
         coord = _coord_with_cache(_multi_home_cache())
         with patch(

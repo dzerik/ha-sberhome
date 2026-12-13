@@ -1,7 +1,8 @@
 import { LitElement, html, css, nothing } from "../lit-base.js";
-import { mobileBase } from "../mobile-css.js";
+import { panelBase } from "../panel-ui.js";
 
 const version = new URL(import.meta.url).search;
+const { speechStyles } = await import(`./speech-form.js${version}`);
 const [{ Localized, backendErrorMessage, speakerLabel }, { VoiceRecording, canRecordVoice, audioBase64 }] =
   await Promise.all([import(`../i18n/index.js${version}`), import(`./voice-recording.js${version}`)]);
 
@@ -26,6 +27,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
   static get properties() {
     return {
       hass: { attribute: false },
+      selectedHomeId: { attribute: false },
       _status: { state: true },
       _statusError: { state: true },
       _mode: { state: true },
@@ -45,57 +47,30 @@ export class SberhomeVoiceView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; color: var(--primary-text-color); }
-      .panel { padding: 4px var(--sberhome-mobile-padding, 16px) 16px; max-width: 880px; }
-      .layout { display: grid; grid-template-columns: minmax(210px, 2fr) minmax(0, 3fr); gap: 12px; align-items: start; }
-      .card {
-        background: var(--ha-card-background, var(--card-background-color, white));
-        border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #ccc));
-        border-radius: var(--ha-card-border-radius, 12px);
-        padding: 16px;
-        min-width: 0;
-      }
-      h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+    return [panelBase, speechStyles, css`
       p { margin: 0; }
-      label, legend { font-weight: 500; }
-      .field { display: grid; gap: 5px; min-width: 0; }
-      .stack { display: grid; gap: 12px; }
       .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
-      fieldset { border: 0; margin: 0; min-width: 0; padding: 0; }
-      legend { margin-bottom: 4px; padding: 0; }
-      .speaker { display: flex; align-items: baseline; gap: 8px; padding-block: 4px; min-height: 28px; font-weight: 400; }
-      .speaker span { overflow-wrap: anywhere; }
-      input[type="checkbox"] { accent-color: var(--primary-color, #0276a8); margin: 0; }
       select, textarea {
-        box-sizing: border-box;
-        width: 100%;
-        min-width: 0;
-        min-height: 40px;
-        border: 1px solid var(--divider-color, #ccc);
-        border-radius: 6px;
-        padding: 8px 10px;
-        background: var(--primary-background-color, #f7f7f7);
-        color: inherit;
+        min-width: 0; min-height: 40px; width: 100%; padding: 8px 12px;
+        border: 1px solid var(--sh-line); border-radius: 8px;
+        font-weight: 400; background: var(--sh-surface);
       }
-      select, textarea, button, input { font: inherit; }
       textarea { resize: vertical; }
-      button {
-        min-height: 40px;
-        padding: 6px 12px;
-        border: 1px solid var(--divider-color, #ccc);
-        border-radius: 8px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
+      .sources {
+        display: flex; padding: 3px; border-radius: 10px;
+        background: var(--sh-hover); border: 1px solid var(--sh-line);
       }
-      button[aria-pressed="true"] { color: var(--primary-color, #0276a8); border-color: currentColor; }
-      button.primary {
-        background: var(--primary-color, #0276a8);
-        border-color: transparent;
-        color: var(--text-primary-color, white);
-        font-weight: 600;
+      .sources label { flex: 1; position: relative; min-width: 0; }
+      .sources input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+      .sources span {
+        display: grid; place-items: center; padding: 8px; min-height: 38px;
+        border: 1px solid transparent; border-radius: 7px; color: var(--sh-muted);
       }
+      .sources input:checked + span {
+        background: var(--sh-surface); border-color: var(--sh-line); font-weight: 600; color: var(--sh-accent);
+      }
+      .sources input:focus-visible + span { outline: 2px solid var(--sh-accent); outline-offset: -2px; }
+      .sources input:disabled + span { opacity: .55; }
       button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default; }
       :where(button, select, textarea, input, summary, audio):focus-visible {
         outline: 2px solid var(--primary-color, #0276a8);
@@ -108,16 +83,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
       .recording { color: var(--error-color, #b71c1c); }
       audio { max-width: 100%; width: 100%; }
       summary { cursor: pointer; }
-      pre {
-        margin: 6px 0 0;
-        border-radius: 6px;
-        padding: 10px;
-        background: var(--primary-background-color, #f7f7f7);
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-      @media (max-width: 620px) { .layout { grid-template-columns: minmax(0, 1fr); } }
-    `, mobileBase];
+    `];
   }
 
   constructor() {
@@ -130,6 +96,13 @@ export class SberhomeVoiceView extends Localized(LitElement) {
   connectedCallback() {
     super.connectedCallback();
     this._loadStatus();
+  }
+
+  willUpdate(changed) {
+    if (changed.has("selectedHomeId") || changed.has("_status")) {
+      const match = this._homes.find(home => home.home_id === this.selectedHomeId);
+      this._changeHome(match?.home_id ?? "");
+    }
   }
 
   updated(changed) {
@@ -177,7 +150,9 @@ export class SberhomeVoiceView extends Localized(LitElement) {
   }
 
   get _limits() { return { ...DEFAULT_LIMITS, ...this._status?.limits }; }
-  get _homes() { return this._status?.homes ?? []; }
+  get _homes() {
+    return this._status?.homes?.filter(h => !this.selectedHomeId || h.home_id === this.selectedHomeId) ?? [];
+  }
   get _speakers() { return this._homes.find((home) => home.home_id === this._homeId)?.speakers ?? []; }
   get _engines() { return this._status?.tts_engines?.filter((engine) => engine.available) ?? []; }
   get _engine() { return this._engines.find((engine) => engine.id === this._engineId); }
@@ -316,11 +291,11 @@ export class SberhomeVoiceView extends Localized(LitElement) {
       }
       const response = await this.hass.callWS(request);
       if (generation !== this._generation) return;
-      this._showResults(response, request.device_ids);
+      if (request.home_id === this._homeId) this._showResults(response, request.device_ids);
     } catch (error) {
       if (generation !== this._generation) return;
       const message = await this._backendError(error, "voice.send_error");
-      if (generation === this._generation) this._serverError = message;
+      if (generation === this._generation && request.home_id === this._homeId) this._serverError = message;
     } finally {
       if (generation === this._generation) this._busy = false;
     }
@@ -348,14 +323,14 @@ export class SberhomeVoiceView extends Localized(LitElement) {
         <div class="stack">
           <label class="field">
             ${this.t("voice.home")}
-            <select ?disabled=${this._busy || !this._homes.length}
+            <select ?disabled=${this._busy || !this._homes.length || !!this.selectedHomeId}
               @change=${(event) => this._changeHome(event.target.value)}>
               <option value="" .selected=${!this._homeId}>${this.t("voice.choose_home")}</option>
               ${this._homes.map((home) => html`<option value=${home.home_id}
                 .selected=${home.home_id === this._homeId}>${home.name}</option>`)}
             </select>
           </label>
-          ${!this._homes.length ? html`<p class="muted">${this.t("voice.no_homes")}</p>` : nothing}
+          ${!this._homes.length ? html`<p class="muted">${this.t(this.selectedHomeId ? "voice.no_speakers" : "voice.no_homes")}</p>` : nothing}
           ${this._homeId ? this._renderSpeakers() : nothing}
         </div>
       </section>
@@ -427,7 +402,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
     const inactive = this._phase === "idle";
     return html`
       <div class="actions">
-        <button type="button" @click=${this._record}
+        <button class="sh-action" type="button" @click=${this._record}
           ?disabled=${this._busy || !microphone || this._phase === "requesting" || this._phase === "stopping"}>
           ${this.t(this._phase === "recording" ? "voice.stop_recording" : "voice.start_recording")}
         </button>
@@ -439,7 +414,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
       ${microphone ? nothing : html`<p class="muted">${this.t(isSecureContext ? "voice.microphone_unavailable" : "voice.secure_context")}</p>`}
       <div class="field">
         <div class="actions">
-          <button type="button" ?disabled=${this._busy || !inactive} aria-describedby="voice-audio-limit"
+          <button class="sh-action" type="button" ?disabled=${this._busy || !inactive} aria-describedby="voice-audio-limit"
             @click=${() => this.renderRoot.querySelector("#voice-upload").click()}>${this.t("voice.upload")}</button>
           <input id="voice-upload" hidden type="file" accept="audio/*" aria-label=${this.t("voice.upload")}
             ?disabled=${this._busy || !inactive} @change=${(event) => this._upload(event.target)}>
@@ -450,7 +425,7 @@ export class SberhomeVoiceView extends Localized(LitElement) {
         <div class="field">
           <span>${this.t("voice.preview")}</span>
           <audio controls preload="metadata" src=${this._previewUrl} aria-label=${this.t("voice.preview")}></audio>
-          <div class="actions"><button type="button" ?disabled=${this._busy}
+          <div class="actions"><button class="sh-action" type="button" ?disabled=${this._busy}
             @click=${() => { this._clearAudio(); this._clearFeedback(); }}>${this.t("voice.clear_audio")}</button></div>
         </div>
       ` : nothing}
@@ -481,12 +456,15 @@ export class SberhomeVoiceView extends Localized(LitElement) {
         <section class="card" aria-labelledby="voice-compose">
           <h2 id="voice-compose">${this.t("voice.compose")}</h2>
           <div class="stack">
-            <div class="actions" role="group" aria-label=${this.t("voice.source")}>
-              ${["text", "audio"].map((mode) => html`<button type="button" aria-pressed=${this._mode === mode}
-                ?disabled=${this._busy} @click=${() => this._changeMode(mode)}>${this.t(`voice.mode.${mode}`)}</button>`)}
+            <div class="sources" role="radiogroup" aria-label=${this.t("voice.source")}>
+              ${["text", "audio"].map(mode => html`<label>
+                <input type="radio" name="source" value=${mode} .checked=${this._mode === mode}
+                  ?disabled=${this._busy} @change=${() => this._changeMode(mode)}>
+                <span>${this.t(`voice.mode.${mode}`)}</span>
+              </label>`)}
             </div>
             ${this._mode === "text" ? this._renderText() : this._renderAudio()}
-            <div class="actions"><button class="primary" type="button" ?disabled=${!this._ready} @click=${this._send}>
+            <div class="actions"><button class="sh-action primary" type="button" ?disabled=${!this._ready} @click=${this._send}>
               ${this.t(this._busy ? "voice.sending" : "voice.send")}
             </button></div>
             ${this._renderFeedback()}

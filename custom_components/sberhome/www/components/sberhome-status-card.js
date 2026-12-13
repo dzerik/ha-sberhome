@@ -8,6 +8,7 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { panelBase } from "../panel-ui.js";
 import { Localized } from "../i18n/index.js";
 
 export class SberHomeStatusCard extends Localized(LitElement) {
@@ -40,26 +41,18 @@ export class SberHomeStatusCard extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; padding: 16px; }
+    return [mobileBase, panelBase, css`
+      :host { display: block; }
       .grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
         gap: 16px;
       }
       .card {
-        background: var(--card-background-color);
-        border-radius: 8px;
-        padding: 16px;
-        box-shadow: var(--ha-card-box-shadow, 0 2px 4px rgba(0,0,0,.05));
+        background: var(--sh-surface); border: 1px solid var(--sh-line);
+        border-radius: var(--sh-radius); padding: 16px; min-width: 0;
       }
-      .card h3 {
-        margin: 0 0 12px;
-        font-size: 14px;
-        text-transform: uppercase;
-        color: var(--secondary-text-color);
-        letter-spacing: 0.5px;
-      }
+      .card h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
       .health { margin-bottom: 16px; }
       .health-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
       .badge {
@@ -67,7 +60,6 @@ export class SberHomeStatusCard extends Localized(LitElement) {
         border-radius: 12px;
         font-size: 12px;
         font-weight: 600;
-        text-transform: uppercase;
       }
       .badge.healthy { background: rgba(76, 175, 80, 0.15); color: var(--success-color, #4caf50); }
       .badge.degraded { background: rgba(255, 152, 0, 0.15); color: var(--warning-color, #ff9800); }
@@ -82,7 +74,7 @@ export class SberHomeStatusCard extends Localized(LitElement) {
       .bad { color: var(--error-color, #f44336); }
       .warn { color: var(--warning-color, #ff9800); }
       .error-text { font-family: monospace; font-size: 12px; overflow-wrap: anywhere; margin-top: 4px; }
-    `, mobileBase];
+    `];
   }
 
   render() {

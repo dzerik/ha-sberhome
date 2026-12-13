@@ -7,7 +7,9 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 
+from ..const import DOMAIN
 from ._common import get_coordinator
 
 
@@ -101,6 +103,7 @@ def ws_get_homes(
 
     cache = coord.state_cache
     homes = cache.get_homes()
+    registry = er.async_get(hass)
     default_id = homes[0].id if homes else None
 
     homes_out: list[dict[str, Any]] = []
@@ -116,6 +119,9 @@ def ws_get_homes(
                 "room_count": room_count,
                 "device_count": device_count,
                 "is_default": home.id == default_id,
+                "at_home_entity_id": registry.async_get_entity_id(
+                    "switch", DOMAIN, f"sberhome_at_home_{home.id}"
+                ),
             }
         )
 
@@ -218,10 +224,7 @@ def ws_get_groups(
     Панель рисует секцию «Группы»: bulk-переключатель на каждую группу
     (управляет через штатный `switch.…` по `entity_id`).
     """
-    from homeassistant.helpers import entity_registry as er
-
     from ..aiosber.dto.union import UnionType
-    from ..const import DOMAIN
 
     coord = get_coordinator(hass)
     if coord is None:
@@ -237,10 +240,13 @@ def ws_get_groups(
         devices = cache.get_group_devices(group_id)
         if not devices:
             continue
+        # A group spanning homes must not appear in a single home's controls.
+        home_ids = {cache.device_home_id(did) for did in devices}
         groups_out.append(
             {
                 "id": group_id,
                 "name": group.name,
+                "home_id": next(iter(home_ids)) if len(home_ids) == 1 else None,
                 "device_count": len(devices),
                 "entity_id": ent_reg.async_get_entity_id(
                     "switch", DOMAIN, f"sber_group_{group_id}"

@@ -110,6 +110,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
   }
 
   updated(changed) {
+    if (this._compact && (changed.has("_compact") || changed.has("_section"))) {
+      const current = this.renderRoot.querySelector('.sh-tab[aria-selected="true"]');
+      current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
     if (changed.has("hass") && this.hass && !this._groupsFetched) {
       this._groupsFetched = true;
       this._fetchGroups();
@@ -125,14 +129,14 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
     }
   }
 
-  _groupState(entityId) {
+  _switchState(entityId) {
     const st = entityId ? this.hass?.states?.[entityId] : null;
     if (!st) return null;
     return { on: st.state === "on", available: st.state !== "unavailable" && st.state !== "unknown" };
   }
 
-  _toggleGroup(group) {
-    const s = this._groupState(group.entity_id);
+  _toggleSwitch(group) {
+    const s = this._switchState(group.entity_id);
     if (!s?.available) return;
     this.hass.callService("switch", s.on ? "turn_off" : "turn_on", {
       entity_id: group.entity_id,
@@ -143,34 +147,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
     this._listenersCount = ev.detail?.count ?? 0;
   }
 
-  // Все HA-сущности переменной «я дома» (switch.…at_home) по домам аккаунта.
-  _atHomes() {
-    const states = this.hass?.states || {};
-    const out = [];
-    for (const [id, st] of Object.entries(states)) {
-      if (id.startsWith("switch.") && id.includes("at_home")) {
-        const fn = st.attributes?.friendly_name || id;
-        // Имя дома — в скобках («At home (Мой дом)»). Сущности без скобок —
-        // легаси-глобальный свитч (до 5.24.2) — пропускаем.
-        const m = fn.match(/\(([^)]+)\)/);
-        if (!m) continue;
-        out.push({
-          id,
-          label: m[1],
-          on: st.state === "on",
-          available: st.state !== "unavailable" && st.state !== "unknown",
-        });
-      }
-    }
-    out.sort((a, b) => a.label.localeCompare(b.label));
-    return out;
-  }
-
-  _toggleAtHome(entity) {
-    if (!entity?.available) return;
-    this.hass.callService("switch", entity.on ? "turn_off" : "turn_on", {
-      entity_id: entity.id,
-    });
+  _homeControls() {
+    return this.homes
+      .filter(home => home.at_home_entity_id && (!this.selectedHomeId || home.id === this.selectedHomeId))
+      .map(home => ({ name: home.name, entity_id: home.at_home_entity_id }));
   }
 
   _renderSwitch(label, detail, state, toggle) {
@@ -182,8 +162,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
     </button>`;
   }
 
-  _quickControls(homes) {
-    if (!homes.length && !this._groups.length) return "";
+  _quickControls() {
+    const homes = this._homeControls();
+    const groups = this._groups.filter(g => !this.selectedHomeId || g.home_id === this.selectedHomeId);
+    if (!homes.length && !groups.length) return "";
     const title = this.t("automation.controls");
     return html`<section class="quick">
       ${this._compact
@@ -193,12 +175,14 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
           </button>`
         : html`<h2 class="quick-title">${icon("home")}${title}</h2>`}
       <div id="quick-settings" ?hidden=${this._compact && !this._expanded}>
-        ${homes.map((home) => this._renderSwitch(home.label,
-          this.t(home.on ? "automations.at_home" : "automations.away"), home,
-          () => this._toggleAtHome(home)))}
-        ${this._groups.map((group) => this._renderSwitch(group.name,
-          this.t("automation.devices", { n: group.device_count }), this._groupState(group.entity_id),
-          () => this._toggleGroup(group)))}
+        ${homes.map((home) => {
+          const state = this._switchState(home.entity_id);
+          return this._renderSwitch(home.name, this.t(state?.on ? "automations.at_home" : "automations.away"),
+            state, () => this._toggleSwitch(home));
+        })}
+        ${groups.map((group) => this._renderSwitch(group.name,
+          this.t("automation.devices", { n: group.device_count }), this._switchState(group.entity_id),
+          () => this._toggleSwitch(group)))}
       </div>
     </section>`;
   }
@@ -216,7 +200,7 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
         ${tabList({ id: "automation", label: this.t("tab.automations"), tabs,
           active: this._section, vertical: !this._compact,
           select: (id) => { this._section = id; } })}
-        ${this._quickControls(this._atHomes())}
+        ${this._quickControls()}
       </aside>
       <div id="automation" role="tabpanel" aria-labelledby=${"automation-" + this._section}>
         ${this._renderSection()}
@@ -238,10 +222,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
             @listeners-count=${this._onListenersCount}
           ></sberhome-listeners-view>`
         : this._section === "tts"
-        ? html`<sberhome-tts-view .hass=${this.hass}></sberhome-tts-view>`
+        ? html`<sberhome-tts-view .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}></sberhome-tts-view>`
         : this._section === "ttc"
-        ? html`<sberhome-ttc-view .hass=${this.hass}></sberhome-ttc-view>`
-        : html`<sberhome-voice-view .hass=${this.hass}></sberhome-voice-view>`}
+        ? html`<sberhome-ttc-view .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}></sberhome-ttc-view>`
+        : html`<sberhome-voice-view .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}></sberhome-voice-view>`}
     `;
   }
 }

@@ -65,7 +65,7 @@ async function openVoice(page) {
 }
 
 async function audioMode(page) {
-  await page.getByRole("button", { name: "Audio", exact: true }).click();
+  await page.getByRole("radio", { name: "Audio", exact: true }).check();
 }
 
 async function traceCapture(page, hold = false) {
@@ -138,7 +138,7 @@ test("stereo pair onboarding uses real links and separate speech targets", async
   });
   const modal = page.locator("sberhome-device-modal");
   await modal.getByText(/SBoom.*\+/).first().waitFor();
-  const sound = modal.getByText("🔊 Звук", { exact: true });
+  const sound = modal.getByRole("tab", { name: "Sound", exact: true });
   assert.equal(await sound.count(), 1);
   await sound.click();
   const settings = modal.locator("sberhome-speaker-settings");
@@ -149,7 +149,7 @@ test("stereo pair onboarding uses real links and separate speech targets", async
   assert.deepEqual(await page.evaluate(() => window.soundCalls), [
     ["select", "select_option", { entity_id: "select.stereo", option: "Басы" }],
   ]);
-  await modal.getByText("Подключение", { exact: true }).click();
+  await modal.getByRole("tab", { name: "Connection", exact: true }).click();
   assert.match(await page.locator("sberhome-device-picker .cell-cat").first().innerText(), /Stereo pair/);
   assert.equal(await modal.locator('a[href="/config/devices/device/registered"]').count(), 0);
   await page.evaluate(async () => {
@@ -208,6 +208,58 @@ async function assertRevoked(page, url) {
   }, url), true);
 }
 
+test("main navigation, filters and nested tabs work at mobile width", async (t) => {
+  const page = await openPanel(t, { viewport: { width: 320, height: 740 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.evaluate(async () => {
+    await import("/custom_components/sberhome/www/sberhome-panel.js?v=fixture");
+    const root = document.createElement("sberhome-panel");
+    root.hass = { ...panel.hass, connection: { subscribeMessage: async () => () => {}, subscribeEvents: async () => () => {} },
+      async callWS(request) {
+        if (request.type === "sberhome/get_homes") return { homes: [
+          { id: "home-one", name: "Flat", device_count: 2 },
+          { id: "home-two", name: "Cottage", device_count: 1 },
+        ] };
+        return panel.hass.callWS(request);
+      } };
+    panel.replaceWith(root);
+  });
+  const nav = page.getByRole("tablist", { name: "SberHome", exact: true });
+  const top = name => nav.getByRole("tab", { name, exact: true });
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  await page.getByRole("searchbox", { name: /Search/ }).waitFor();
+  await top("Devices").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await top("Devices").getAttribute("aria-selected"), "true");
+  await page.keyboard.press("Space");
+  await page.getByRole("combobox", { name: "Select a home" }).selectOption("home-two");
+  await page.getByRole("button", { name: "New scenario" }).click();
+  const dialog = page.getByRole("dialog", { name: "New scenario" });
+  await dialog.getByRole("textbox", { name: "Scenario name" }).fill("Доброе утро");
+  await dialog.getByRole("textbox", { name: "Voice phrases" }).fill("Утро");
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await dialog.getByRole("alert").filter({ hasText: "Add at least one action" }).waitFor();
+  assert.equal(await dialog.evaluate(el => el.scrollWidth > el.clientWidth), false);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await openVoice(page);
+  await page.getByRole("checkbox", { name: "Hall" }).waitFor();
+  assert.equal(await overflow(), false);
+  await top("Debug").click();
+  const debug = page.getByRole("tablist", { name: "Debug sections" });
+  await debug.getByRole("tab").first().focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  assert.equal(await debug.getByRole("tab").last().getAttribute("aria-selected"), "true");
+  for (const name of ["Monitor", "Settings", "Devices"]) {
+    await top(name).click();
+    await page.getByRole("tabpanel", { name, exact: true }).waitFor();
+    assert.equal(await overflow(), false, name);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("tab navigation separates focus from activation and switches change only on request", async (t) => {
   const page = await openPanel(t, { viewport: { width: 1100, height: 760 } });
   page.setDefaultTimeout(2500);
@@ -216,6 +268,7 @@ test("tab navigation separates focus from activation and switches change only on
       "switch.one_at_home": { state: "on", attributes: { friendly_name: "At home (Flat)" } },
       "switch.lights": { state: "unavailable" },
     }, callService: (...args) => calls.push({ type: "switch-service", args }) };
+    panel.homes = [{ id: "home-one", name: "Flat", at_home_entity_id: "switch.one_at_home" }];
     panel._groups = [{ name: "Lights", entity_id: "switch.lights", device_count: 3 }];
   });
   const tabs = page.getByRole("tablist");
@@ -237,12 +290,53 @@ test("tab navigation separates focus from activation and switches change only on
     ["switch", "turn_off", { entity_id: "switch.one_at_home" }]);
   await page.setViewportSize({ width: 320, height: 740 });
   await page.locator('[role="tablist"][aria-orientation="horizontal"]').waitFor();
+  const bounds = await section(page).boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320);
   await section(page).focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowLeft");
   assert.equal(await section(page).evaluate(el => el.matches(":focus")), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
+
+for (const [label, mode] of [["Text-to-speech", "tts"], ["Command", "ttc"]]) {
+  test(label + " uses the displayed recipients and never broadcasts an empty selection", async (t) => {
+    const page = await openPanel(t);
+    page.setDefaultTimeout(2200);
+    await page.evaluate(() => {
+      const original = panel.hass.callWS;
+      panel.hass = { ...panel.hass, async callWS(request) {
+        if (request.type.endsWith("_surrogate/status")) return {
+          homes: [{...voiceStatus.homes[0], speakers: voiceStatus.homes[0].speakers.slice(0, 2)}, voiceStatus.homes[1]],
+        };
+        return original(request);
+      } };
+    });
+    await section(page, label).click();
+    const view = page.locator("sberhome-" + mode + "-view");
+    const submit = view.locator("button.primary");
+    assert.equal(await submit.isDisabled(), true);
+    await view.getByRole("combobox").selectOption("home-one");
+    await view.getByRole("checkbox", { name: "Kitchen" }).uncheck();
+    await view.getByRole("checkbox", { name: "Bedroom" }).uncheck();
+    assert.equal(await submit.isDisabled(), true);
+    assert.equal(await view.locator("pre.yaml").count(), 0);
+    await view.evaluate((el) => el._runTest());
+    const endpoint = "sberhome/" + mode + "_surrogate/test";
+    assert.equal(await callsOf(page, endpoint), 0);
+    await view.getByRole("checkbox", { name: "Kitchen" }).check();
+    const message = 'Quote "one"\\nLine two';
+    await view.getByRole("textbox").fill(message);
+    const yaml = await view.locator("pre.yaml").textContent();
+    assert.ok(yaml.includes(KITCHEN) && !yaml.includes(BEDROOM) && yaml.includes(JSON.stringify(message)));
+    await submit.click();
+    assert.deepEqual(await page.evaluate(type => calls.filter(c => c.type === type), endpoint),
+      [{ type: endpoint, message, home_id: "home-one", device_ids: [KITCHEN] }]);
+    await view.getByRole("combobox").selectOption("home-two");
+    assert.equal(await view.getByRole("checkbox", { name: "Hall" }).isChecked(), true);
+    assert.ok(!(await view.locator("pre.yaml").textContent()).includes(KITCHEN));
+  });
+}
 
 test("voice tab opens the actual view and coexists with TTS/TTC", async (t) => {
   const page = await openPanel(t);
@@ -254,6 +348,36 @@ test("voice tab opens the actual view and coexists with TTS/TTC", async (t) => {
   assert.equal(await page.locator("sberhome-tts-view").count(), 1);
   await section(page, "Command").click();
   assert.equal(await page.locator("sberhome-ttc-view").count(), 1);
+});
+
+test("home filter uses registered switches and isolates speech targets even with identical names", async (t) => {
+  const page = await openPanel(t, { viewport: { width: 1100, height: 760 } });
+  page.setDefaultTimeout(2500);
+  await page.evaluate(() => {
+    panel.homes = [
+      { id: "home-one", name: "Flat", at_home_entity_id: "switch.home_renamed" },
+      { id: "home-two", name: "Flat", at_home_entity_id: "switch.cottage" },
+    ];
+    panel.hass = { ...panel.hass, states: {
+      "switch.home_renamed": { state: "on" },
+      "switch.cottage": { state: "off" },
+      "switch.unrelated_at_home": { state: "on", attributes: { friendly_name: "At home (Flat)" } },
+    }, callService: (...args) => calls.push({ type: "switch-service", args }) };
+    panel._groups = [{ name: "Other group", home_id: "home-two" }, { name: "Mixed", home_id: null }];
+    panel.selectedHomeId = "home-one";
+  });
+  assert.equal(await page.getByRole("switch").count(), 1);
+  await page.getByRole("switch", { name: "Flat" }).click();
+  assert.deepEqual(await page.evaluate(() => calls.find(c => c.type === "switch-service").args),
+    ["switch", "turn_off", { entity_id: "switch.home_renamed" }]);
+  await openVoice(page);
+  await chooseKitchen(page);
+  await page.evaluate(() => { panel.selectedHomeId = "home-two"; });
+  await page.getByRole("checkbox", { name: "Hall" }).waitFor();
+  assert.equal(await page.getByRole("checkbox", { checked: true }).count(), 0);
+  assert.equal(await page.getByRole("checkbox", { name: "Kitchen" }).count(), 0);
+  assert.equal(await page.getByRole("switch").count(), 2);
+  assert.equal((await sends(page)).length, 0);
 });
 
 test("target choices are explicit, unavailable speakers disabled and home changes clear selection", async (t) => {

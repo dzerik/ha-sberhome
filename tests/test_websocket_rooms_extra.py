@@ -152,6 +152,22 @@ from custom_components.sberhome.websocket_api.rooms import ws_get_groups  # noqa
 
 
 class TestGetGroups:
+    def test_mixed_group_is_not_assigned_to_a_single_home(self, hass, connection):
+        coord = _coord()
+        group = MagicMock(group_type=UnionType.GROUP)
+        coord.state_cache = MagicMock()
+        coord.state_cache.get_all_groups.return_value = {"group": group}
+        coord.state_cache.get_group_devices.return_value = ["a", "b"]
+        coord.state_cache.device_home_id.side_effect = ["one", "two"]
+        with (
+            patch(
+                "custom_components.sberhome.websocket_api.rooms.get_coordinator", return_value=coord
+            ),
+            patch("homeassistant.helpers.entity_registry.async_get"),
+        ):
+            ws_get_groups(hass, connection, {"id": 3})
+        assert connection.send_result.call_args[0][1]["groups"][0]["home_id"] is None
+
     def test_returns_custom_groups_only_with_entity_id(self, hass, connection):
         coord = _coord()
         grp = MagicMock()
@@ -169,6 +185,7 @@ class TestGetGroups:
             ["d1", "d2", "d3"] if gid == "g1" else []
         )
         reg = MagicMock()
+        coord.state_cache.device_home_id.return_value = "home-1"
         reg.async_get_entity_id.return_value = "switch.vytyazhki"
         with (
             patch(
@@ -186,6 +203,7 @@ class TestGetGroups:
             "name": "Вытяжки",
             "device_count": 3,
             "entity_id": "switch.vytyazhki",
+            "home_id": "home-1",
             "image_set_type": "",
         }
 

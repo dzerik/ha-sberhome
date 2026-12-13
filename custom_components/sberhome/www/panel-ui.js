@@ -115,6 +115,27 @@ export const listStyles = css`
   }
 `;
 
+export const monitorStyles = css`
+  :host { display: block; }
+  .section {
+    background: var(--sh-surface); border: 1px solid var(--sh-line);
+    border-radius: var(--sh-radius); padding: 16px;
+  }
+  .header, .toolbar, .btn-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;
+  }
+  .header { justify-content: space-between; margin-bottom: 8px; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  select { max-width: 100%; }
+  .hint { color: var(--sh-muted); font-size: 13px; margin-bottom: 10px; }
+  .sh-action.danger { color: var(--error-color, #b3261e); }
+  .sh-action.danger:enabled:hover {
+    color: var(--error-color, #b3261e);
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  @media (max-width: 720px) { .section { padding: 12px; } }
+`;
+
 export const panelBase = css`
   :host {
     --sh-line: var(--divider-color, #d5dee4);

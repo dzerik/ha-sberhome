@@ -6,7 +6,7 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { mobileBase } from "../mobile-css.js";
+import { panelBase } from "../panel-ui.js";
 
 class SberHomeMonitorView extends LitElement {
   static get properties() {
@@ -17,11 +17,10 @@ class SberHomeMonitorView extends LitElement {
   }
 
   static get styles() {
-    return [css`
-      :host {
-        display: block;
-      }
-    `, mobileBase];
+    return [panelBase, css`
+      :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 22px 20px; }
+      @media (max-width: 720px) { :host { padding: 14px 12px; gap: 12px; } }
+    `];
   }
 
   render() {

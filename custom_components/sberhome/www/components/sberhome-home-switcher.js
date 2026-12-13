@@ -6,7 +6,7 @@
  * Состояние выбора (`selected_home_id`) хранится в localStorage.
  *
  * Properties:
- *   - homes:           Array<{id, name, room_count, device_count, is_default}>
+ *   - homes:           Array<{id, name, room_count, device_count, is_default, at_home_entity_id}>
  *   - selectedHomeId:  string | null   (null = «Все дома»)
  *
  * Events:
@@ -49,7 +49,8 @@ export class SberHomeHomeSwitcher extends Localized(LitElement) {
     return [panelBase, css`
       :host { display: inline-flex; min-width: 0; max-width: 220px; }
       select { max-width: 100%; text-overflow: ellipsis; }
-      @media (max-width: 650px) { :host { max-width: min(42vw, 190px); } }
+      @media (max-width: 650px) { :host { max-width: min(46vw, 190px); } }
+      @media (max-width: 360px) { select { padding-inline: 7px; } }
     `];
   }
 

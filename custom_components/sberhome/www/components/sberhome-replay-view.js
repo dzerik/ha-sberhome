@@ -19,6 +19,7 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { monitorStyles, panelBase } from "../panel-ui.js";
 import { Localized } from "../i18n/index.js";
 import "./sberhome-copy-button.js";
 
@@ -187,12 +188,12 @@ class SberHomeReplayView extends Localized(LitElement) {
           aria-label=${this.t("replay.payload_label")}
           placeholder=${this.t("replay.payload_placeholder")}></textarea>
         <div class="btn-bar">
-          <button class="btn-primary"
+          <button class="sh-action primary"
             ?disabled=${this._busy || !this._payload.trim()}
             @click=${this._inject}>
             ${this._busy ? this.t("replay.working") : this.t("replay.inject")}
           </button>
-          <button class="btn-secondary"
+          <button class="sh-action"
             @click=${() => { this._payload = DEFAULT_PAYLOAD; }}>
             ${this.t("replay.reset_template")}
           </button>
@@ -224,7 +225,7 @@ class SberHomeReplayView extends Localized(LitElement) {
                       <sberhome-copy-button .hass=${this.hass} .value=${m.payload}></sberhome-copy-button>${this._truncate(m.payload)}
                     </td>
                     <td>
-                      <button class="btn-secondary small"
+                      <button class="sh-action small"
                         ?disabled=${this._busy}
                         @click=${() => this._replayOne(m.payload)}>
                         ${this.t("replay.replay")}
@@ -240,19 +241,10 @@ class SberHomeReplayView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; }
-      .section {
-        background: var(--card-background-color, #fff);
-        border-radius: var(--ha-card-border-radius, 12px);
-        box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.1));
-        padding: 16px;
-        margin-bottom: 16px;
-      }
-      .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-      h2 { margin: 0; font-size: 1.1em; font-weight: 500; color: var(--primary-text-color); }
+    return [mobileBase, panelBase, monitorStyles, css`
+
       h4 { margin: 12px 0 6px; font-size: 0.9em; color: var(--primary-text-color); }
-      .hint { color: var(--secondary-text-color); font-size: 0.8em; margin-bottom: 10px; }
+
       .status {
         padding: 6px 10px;
         border-radius: 4px;
@@ -278,26 +270,8 @@ class SberHomeReplayView extends Localized(LitElement) {
         box-sizing: border-box;
         resize: vertical;
       }
-      .btn-bar { display: flex; gap: 8px; margin-top: 6px; }
-      .btn-primary {
-        background: var(--primary-color, #03a9f4);
-        color: white;
-        border: none;
-        border-radius: 4px;
-        padding: 6px 14px;
-        cursor: pointer;
-      }
-      .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-      .btn-secondary {
-        background: var(--secondary-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        border-radius: 4px;
-        padding: 6px 12px;
-        cursor: pointer;
-      }
-      .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-      .btn-secondary.small { padding: 2px 8px; font-size: 0.8em; }
+      .btn-bar { margin-top: 6px; }
+      .sh-action.small { padding: 4px 8px; min-height: 36px; font-size: 13px; }
       .empty { color: var(--secondary-text-color); font-style: italic; padding: 12px; text-align: center; }
       /* Длинные payload прокручиваются внутри карточки, а не расширяют страницу. */
       .table-scroll { overflow-x: auto; }
@@ -314,7 +288,7 @@ class SberHomeReplayView extends Localized(LitElement) {
       .topic { font-family: monospace; width: 130px; }
       .device { font-family: monospace; width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .preview { font-family: monospace; color: var(--primary-text-color); word-break: break-all; }
-    `, mobileBase];
+    `];
   }
 }
 

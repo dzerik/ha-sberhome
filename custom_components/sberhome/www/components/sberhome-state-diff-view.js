@@ -18,6 +18,7 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { monitorStyles, panelBase } from "../panel-ui.js";
 import { Localized } from "../i18n/index.js";
 
 class SberHomeStateDiffView extends Localized(LitElement) {
@@ -154,7 +155,7 @@ class SberHomeStateDiffView extends Localized(LitElement) {
           <h2>${this.t("diffs.title")}</h2>
           <div class="toolbar">
             <label class="filter">
-              <select .value=${this._sourceFilter}
+              <select class="sh-field" .value=${this._sourceFilter}
                 aria-label=${this.t("diffs.source_label")}
                 @change=${(e) => { this._sourceFilter = e.target.value; }}>
                 <option value="all">${this.t("diffs.source_all")}</option>
@@ -163,7 +164,7 @@ class SberHomeStateDiffView extends Localized(LitElement) {
                 <option value="inject">${this.t("diffs.source_inject")}</option>
               </select>
             </label>
-            <button class="btn-danger"
+            <button class="sh-action danger"
               ?disabled=${this._diffs.length === 0}
               @click=${this._clear}>
               ${this.t("diffs.clear")}
@@ -249,58 +250,8 @@ class SberHomeStateDiffView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; }
-      .section {
-        background: var(--card-background-color, #fff);
-        border-radius: var(--ha-card-border-radius, 12px);
-        box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.1));
-        padding: 16px;
-        margin-bottom: 16px;
-      }
-      .header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 6px;
-      }
-      h2 {
-        margin: 0;
-        font-size: 1.1em;
-        font-weight: 500;
-        color: var(--primary-text-color);
-      }
-      .toolbar {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-      select {
-        padding: 4px 8px;
-        background: var(--primary-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        border-radius: 4px;
-        font-size: 0.85em;
-      }
-      .btn-danger {
-        background: var(--error-color, #f44336);
-        color: white;
-        border: none;
-        border-radius: 4px;
-        padding: 4px 12px;
-        cursor: pointer;
-        font-size: 0.85em;
-      }
-      .btn-danger:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-      .hint {
-        color: var(--secondary-text-color);
-        font-size: 0.8em;
-        margin-bottom: 8px;
-      }
+    return [mobileBase, panelBase, monitorStyles, css`
+
       .error {
         color: var(--error-color, #f44336);
         margin-bottom: 8px;
@@ -480,7 +431,7 @@ class SberHomeStateDiffView extends Localized(LitElement) {
       .row-added .op { color: var(--success-color, #4caf50); }
       .row-removed .op { color: var(--error-color, #f44336); }
       .row-removed .from { text-decoration: line-through; }
-    `, mobileBase];
+    `];
   }
 }
 

@@ -124,7 +124,7 @@ class SberHomeIntentsView extends Localized(LitElement) {
     this._editingIntent = {
       name: "",
       phrases: [],
-      actions: [{ type: "ha_event_only", data: {} }],
+      actions: [],
       enabled: true,
       home_id: this._defaultHomeIdForNew(),
     };
@@ -168,10 +168,10 @@ class SberHomeIntentsView extends Localized(LitElement) {
         type: "sberhome/intents/delete",
         intent_id: intent.id,
       });
-      this._toast(`Удалён: ${intent.name}`, "success");
+      this._toast(this.t("scenario.deleted", { name: intent.name }), "success");
       await this._fetchAll();
     } catch (e) {
-      this._toast(`Ошибка: ${e.message || e}`, "error");
+      this._toast(this.t("common.error", { error: e.message || e }), "error");
     }
   }
 
@@ -187,7 +187,7 @@ class SberHomeIntentsView extends Localized(LitElement) {
         this.t("automation.testHint");
       this._toast(note, "success");
     } catch (e) {
-      this._toast(`Ошибка: ${e.message || e}`, "error");
+      this._toast(this.t("common.error", { error: e.message || e }), "error");
     }
   }
 

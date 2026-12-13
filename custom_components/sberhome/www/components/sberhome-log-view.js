@@ -8,6 +8,7 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { monitorStyles, panelBase } from "../panel-ui.js";
 import { Localized } from "../i18n/index.js";
 import "./sberhome-json-block.js";
 
@@ -110,8 +111,12 @@ class SberHomeLogView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; padding: 16px; }
+    return [mobileBase, panelBase, monitorStyles, css`
+      :host {
+        display: block; padding: 16px; background: var(--sh-surface);
+        border: 1px solid var(--sh-line); border-radius: var(--sh-radius);
+      }
+      .filters, .toolbar-buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
       .toolbar {
         display: flex;
         justify-content: space-between;
@@ -119,22 +124,7 @@ class SberHomeLogView extends Localized(LitElement) {
         margin-bottom: 12px;
         gap: 8px;
       }
-      .toolbar-buttons {
-        display: flex;
-        gap: 8px;
-      }
-      button {
-        padding: 6px 12px;
-        border-radius: 6px;
-        border: 1px solid var(--divider-color);
-        background: var(--card-background-color);
-        cursor: pointer;
-        color: var(--primary-text-color);
-        font-size: 12px;
-      }
-      button:hover {
-        background: var(--secondary-background-color);
-      }
+
       .msg {
         border: 1px solid var(--divider-color);
         border-radius: 6px;
@@ -198,14 +188,7 @@ class SberHomeLogView extends Localized(LitElement) {
         background: rgba(156, 39, 176, 0.2);
         color: #ab47bc;
       }
-      select, input[type="text"] {
-        padding: 4px 8px;
-        border-radius: 4px;
-        background: var(--card-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        font-size: 12px;
-      }
+
       .msg-body {
         padding: 8px 12px 12px 12px;
         border-top: 1px solid var(--divider-color);
@@ -227,7 +210,7 @@ class SberHomeLogView extends Localized(LitElement) {
         z-index: 10;
         font-size: 13px;
       }
-    `, mobileBase];
+    `];
   }
 
   _formatTs(ts) {
@@ -239,9 +222,9 @@ class SberHomeLogView extends Localized(LitElement) {
     const topics = this._uniqueTopics();
     return html`
       <div class="toolbar">
-        <div style="display: flex; gap: 8px; align-items: center;">
+        <div class="filters">
           <span title=${this.t("log.count_title")}>${filtered.length}/${this._messages.length}</span>
-          <select
+          <select class="sh-field"
             aria-label=${this.t("log.direction_label")}
             @change=${(e) => (this._directionFilter = e.target.value)}
             .value=${this._directionFilter}
@@ -251,7 +234,7 @@ class SberHomeLogView extends Localized(LitElement) {
             <option value="out">${this.t("log.direction_out")}</option>
             <option value="replay">${this.t("log.direction_replay")}</option>
           </select>
-          <select
+          <select class="sh-field"
             aria-label=${this.t("log.topic_label")}
             @change=${(e) => (this._filter = e.target.value)}
             .value=${this._filter}
@@ -261,13 +244,13 @@ class SberHomeLogView extends Localized(LitElement) {
           </select>
         </div>
         <div class="toolbar-buttons">
-          <button
+          <button class="sh-action"
             @click=${this._copyAll}
             ?disabled=${this._messages.length === 0}
           >
             ${this.t("log.copy_all")}
           </button>
-          <button @click=${this._clear}>${this.t("log.clear")}</button>
+          <button class="sh-action danger" @click=${this._clear}>${this.t("log.clear")}</button>
         </div>
       </div>
       ${filtered.length === 0
