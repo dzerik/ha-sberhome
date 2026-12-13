@@ -51,7 +51,7 @@ async function openPanel(t, options = {}) {
   return page;
 }
 
-const chip = (page, name = "Voice commands") => page.getByRole("button", { name, exact: true });
+const section = (page, name = "Voice commands") => page.getByRole("tab", { name, exact: true });
 const chooseHome = (page, id = "home-one") => page.getByRole("combobox", { name: "Home", exact: true }).selectOption(id);
 const chooseKitchen = (page) => page.getByRole("checkbox", { name: "Kitchen" }).check();
 const send = (page) => page.getByRole("button", { name: "Send command", exact: true });
@@ -60,7 +60,7 @@ const sends = (page) => page.evaluate(() => calls.filter(({ type }) => /^sberhom
 const callsOf = (page, name) => page.evaluate((type) => calls.filter((entry) => entry.type === type).length, name);
 
 async function openVoice(page) {
-  await chip(page).click();
+  await section(page).click();
   await page.getByRole("combobox", { name: "Home", exact: true }).waitFor();
 }
 
@@ -208,15 +208,51 @@ async function assertRevoked(page, url) {
   }, url), true);
 }
 
-test("voice chip opens the actual view and coexists with TTS/TTC", async (t) => {
+test("tab navigation separates focus from activation and switches change only on request", async (t) => {
+  const page = await openPanel(t, { viewport: { width: 1100, height: 760 } });
+  page.setDefaultTimeout(2500);
+  await page.evaluate(() => {
+    panel.hass = { ...panel.hass, states: {
+      "switch.one_at_home": { state: "on", attributes: { friendly_name: "At home (Flat)" } },
+      "switch.lights": { state: "unavailable" },
+    }, callService: (...args) => calls.push({ type: "switch-service", args }) };
+    panel._groups = [{ name: "Lights", entity_id: "switch.lights", device_count: 3 }];
+  });
+  const tabs = page.getByRole("tablist");
+  assert.equal(await tabs.getAttribute("aria-orientation"), "vertical");
+  const first = section(page, "Scenarios");
+  await first.focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await section(page, "Listeners").evaluate(el => el.matches(":focus")), true);
+  assert.equal(await first.getAttribute("aria-selected"), "true");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  assert.equal(await section(page).getAttribute("aria-selected"), "true");
+  assert.equal(await page.getByRole("tabpanel", { name: "Voice commands" }).count(), 1);
+  assert.equal(await tabs.locator('[tabindex="0"]').count(), 1);
+  assert.equal(await callsOf(page, "switch-service"), 0);
+  assert.equal(await page.getByRole("switch", { name: "Lights" }).isDisabled(), true);
+  await page.getByRole("switch", { name: "Flat" }).click();
+  assert.deepEqual(await page.evaluate(() => calls.find(c => c.type === "switch-service").args),
+    ["switch", "turn_off", { entity_id: "switch.one_at_home" }]);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.locator('[role="tablist"][aria-orientation="horizontal"]').waitFor();
+  await section(page).focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await section(page).evaluate(el => el.matches(":focus")), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test("voice tab opens the actual view and coexists with TTS/TTC", async (t) => {
   const page = await openPanel(t);
   await openVoice(page);
-  assert.equal(await chip(page).getAttribute("aria-pressed"), "true");
+  assert.equal(await section(page).getAttribute("aria-selected"), "true");
   assert.equal(await callsOf(page, "sberhome/voice/status"), 1);
-  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await section(page, "Text-to-speech").click();
   assert.equal(await page.locator("sberhome-voice-view").count(), 0);
   assert.equal(await page.locator("sberhome-tts-view").count(), 1);
-  await page.locator("button.chip").filter({ hasText: /^🎙 Command$/ }).click();
+  await section(page, "Command").click();
   assert.equal(await page.locator("sberhome-ttc-view").count(), 1);
 });
 
@@ -298,7 +334,7 @@ test("leaving the tab closes active and late microphone streams without sending"
   await audioMode(page);
   await record(page).click();
   await page.waitForFunction(() => !!capture.release);
-  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await section(page, "Text-to-speech").click();
   await page.evaluate(() => capture.release());
   await assertTrackStopped(page);
   assert.deepEqual(await sends(page), []);
@@ -306,7 +342,7 @@ test("leaving the tab closes active and late microphone streams without sending"
   await openVoice(page);
   await audioMode(page);
   await recordSomeAudio(page);
-  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await section(page, "Text-to-speech").click();
   await assertTrackStopped(page);
   assert.deepEqual(await sends(page), []);
 });
@@ -387,7 +423,7 @@ test("unknown backend errors never leak server text and recognized errors are tr
 for (const viewport of [{ width: 390, height: 844 }, { width: 1200, height: 900 }]) {
   test(`keyboard controls and responsive layout at ${viewport.width}px`, async (t) => {
     const page = await openPanel(t, { viewport });
-    await chip(page).focus();
+    await section(page).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("combobox", { name: "Home", exact: true }).waitFor();
     await page.keyboard.press("Tab");
@@ -438,7 +474,7 @@ test("replacing audio and leaving the tab release the corresponding local previe
   const secondUrl = await audios(page).getAttribute("src");
   assert.notEqual(firstUrl, secondUrl);
   await assertRevoked(page, firstUrl);
-  await page.locator("button.chip").filter({ hasText: "Text-to-speech" }).click();
+  await section(page, "Text-to-speech").click();
   await assertRevoked(page, secondUrl);
   assert.deepEqual(await sends(page), []);
 });

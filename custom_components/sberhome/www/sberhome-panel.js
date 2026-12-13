@@ -32,6 +32,7 @@ await Promise.all([
 
 import { LitElement, html, css } from "./lit-base.js";
 import { Localized } from "./i18n/index.js";
+import { icon, panelBase, tabList } from "./panel-ui.js";
 
 // Inline (вместо импорта из switcher) — иначе модуль загрузится дважды:
 // один раз через dynamic import с `?v=` querystring, второй раз через
@@ -188,7 +189,7 @@ class SberHomePanel extends Localized(LitElement) {
   }
 
   static get styles() {
-    return css`
+    return [panelBase, css`
       :host {
         display: block;
         min-height: 100%;
@@ -198,107 +199,30 @@ class SberHomePanel extends Localized(LitElement) {
         box-sizing: border-box;
       }
 
-      /* Шапка + табы в собственном container'е — view-компоненты
-         (sberhome-device-picker, monitor-view, ...) имеют свой padding,
-         поэтому host оставлен без отступов. */
       .top {
-        padding: 16px 16px 0;
+        padding: 14px 20px 0; background: var(--sh-surface);
+        border-block-end: 1px solid var(--sh-line);
       }
-
-      .header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 16px;
-        flex-wrap: wrap;
-        gap: 8px;
+      .header, .header-actions, h1 { display: flex; align-items: center; gap: 8px; }
+      .header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 6px; }
+      h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.5px; align-items: baseline; }
+      .version { color: var(--sh-muted); font-weight: 400; font-size: 12px; letter-spacing: 0; }
+      .header-actions { min-width: 0; max-width: 100%; }
+      .sh-tabs { border: 0; }
+      .sh-tab { font-size: 15px; }
+      .sh-tab[aria-selected="true"] { font-weight: 600; }
+      .refresh-btn:disabled svg { animation: spin 1s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .refresh-btn:disabled svg { animation: none; } }
+      @media (max-width: 650px) {
+        .top { padding: 10px 12px 0; }
+        h1 { font-size: 19px; }
+        .header-actions { flex: 1; justify-content: end; }
+        .refresh-btn { width: 42px; padding: 0; flex: none; }
+        .refresh-btn span { display: none; }
+        .sh-tab { font-size: 14px; }
       }
-
-      .header h1 {
-        margin: 0;
-        font-size: 24px;
-        font-weight: 400;
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-      }
-
-      .header .version {
-        font-size: 13px;
-        font-weight: 400;
-        color: var(--secondary-text-color);
-        font-family: ui-monospace, SFMono-Regular, monospace;
-      }
-
-      .header-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-
-      /* Refresh-btn в стиле HA-card form-controls: padding/border-radius/
-         border одинаковые с home-switcher select'ом и category-dropdown'ом
-         внутри device-picker. */
-      .refresh-btn {
-        background: var(--card-background-color, #fff);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        padding: 8px 12px;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .refresh-btn:hover:not([disabled]) {
-        background: var(--secondary-background-color);
-      }
-      .refresh-btn[disabled] {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-
-      .tabs {
-        display: flex;
-        border-bottom: 2px solid var(--divider-color, #e0e0e0);
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-      }
-      .tabs::-webkit-scrollbar {
-        display: none;
-      }
-
-      .tab {
-        padding: 12px 24px;
-        cursor: pointer;
-        font-size: 14px;
-        font-weight: 500;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: var(--secondary-text-color);
-        border-bottom: 2px solid transparent;
-        margin-bottom: -2px;
-        transition: color 0.2s, border-color 0.2s;
-        user-select: none;
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
-      .tab:hover {
-        color: var(--primary-color);
-      }
-      .tab.active {
-        color: var(--primary-color);
-        border-bottom-color: var(--primary-color);
-      }
-
-      .content {
-        /* контент рисуется встроенными view-компонентами, padding на них
-           самих — здесь только container */
-      }
+      @media (max-width: 420px) { .version { display: none; } }
 
       .error {
         padding: 12px 16px;
@@ -318,33 +242,14 @@ class SberHomePanel extends Localized(LitElement) {
         font-size: 13px;
       }
 
-      /* ── Mobile (планшеты + телефоны) ── */
-      @media (max-width: 768px) {
-        .top {
-          padding: 8px 8px 0;
-        }
-        .header h1 {
-          font-size: 20px;
-        }
-        .header {
-          margin-bottom: 12px;
-        }
-        .tab {
-          padding: 10px 14px;
-          font-size: 12px;
-        }
-        .error {
-          margin: 0 8px 12px;
-        }
-      }
-    `;
+    `];
   }
 
   render() {
     // Настройки колонки (эквалайзер/светомузыка/LED/детские режимы) переехали
     // в модалку устройства (таб «🔊 Звук») — отдельного верхнего таба больше нет.
     const tabs = ["devices", "automations", "monitor", "debug", "settings"]
-      .map((id) => this.t(`tab.${id}`));
+      .map((id, idx) => ({ id: idx, label: this.t(`tab.${id}`) }));
     return html`
       <div class="top">
         <div class="header">
@@ -355,33 +260,26 @@ class SberHomePanel extends Localized(LitElement) {
               : ""}
           </h1>
           <div class="header-actions">
-            <sberhome-home-switcher
+            <sberhome-home-switcher .hass=${this.hass}
               .homes=${this._homes}
               .selectedHomeId=${this._selectedHomeId}
               @home-selected=${this._onHomeSelected}
             ></sberhome-home-switcher>
             <button
-              class="refresh-btn"
+              class="sh-action refresh-btn"
+              type="button" aria-label=${this.t("action.refresh")}
               @click=${this._forceRefresh}
               ?disabled=${this._loading}
               title=${this.t("panel.force_refresh_tooltip")}
             >
-              <span aria-hidden="true">${this._loading ? "⟳" : "↻"}</span>
+              ${icon("refresh")}
               <span>${this.t("action.refresh")}</span>
             </button>
           </div>
         </div>
 
-        <div class="tabs">
-          ${tabs.map(
-            (label, idx) => html`
-              <div class="tab ${this._tab === idx ? "active" : ""}"
-                @click=${() => this._onTabClick(idx)}>
-                ${label}
-              </div>
-            `
-          )}
-        </div>
+        ${tabList({ id: "panel", label: "SberHome", tabs, active: this._tab,
+          select: (idx) => this._onTabClick(idx) })}
       </div>
 
       ${this._error ? html`<div class="error">${this._error}</div>` : ""}
@@ -396,7 +294,7 @@ class SberHomePanel extends Localized(LitElement) {
       this._status?.staros_settings_available === false
         ? html`<div class="warning">${this.t("panel.warn_speaker_sms_login")}</div>`
         : ""}
-      <div class="content"
+      <div class="content" id="panel" role="tabpanel" aria-labelledby=${"panel-" + this._tab}
         @toast=${this._onToast}
         @show-device-detail=${this._onShowDeviceDetail}
         @device-toggled=${this._onDeviceToggled}>
