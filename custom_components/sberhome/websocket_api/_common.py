@@ -8,7 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
-from ..const import DOMAIN
+from ..const import DOMAIN, STEREO_MERGE_DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.helpers.device_registry import DeviceEntry
@@ -61,6 +61,11 @@ def find_ha_device(
     возможные кандидаты и возвращает первое совпадение.
     """
     device_registry = dr.async_get(hass)
+    if sber_device_id in getattr(coord, "stereo_pairs", {}):
+        digest = coord.stereo_pairs[sber_device_id].pair_id
+        if not digest:
+            return None
+        return device_registry.async_get_device(identifiers={(STEREO_MERGE_DOMAIN, digest)})
     for ident in _identifier_candidates(coord, sber_device_id):
         ha_device = device_registry.async_get_device(identifiers={(DOMAIN, ident)})
         if ha_device is not None:

@@ -9,6 +9,7 @@ DOMAIN = "sberhome"
 # с общим identifier в одну карточку, так медиа (sboom_ha) и настройки/эквалайзер
 # (sberhome) оказываются на одном устройстве. serial у обеих интеграций общий.
 SPEAKER_MERGE_DOMAIN = "sber_speaker"
+STEREO_MERGE_DOMAIN = "sber_stereo_pair"
 LOGGER = logging.getLogger(__package__)
 
 NO_SPEAKERS_IN_HOME = "no_speakers_in_home"

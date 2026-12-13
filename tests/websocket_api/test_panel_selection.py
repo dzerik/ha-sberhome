@@ -21,6 +21,44 @@ from ..fake_cloud import FakeSberCloud, device
 from .conftest import Panel
 
 
+async def test_toggle_shared_stereo_device_preserves_local_player(
+    hass, setup_sberhome, fake_cloud, panel
+):
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.stereo_fixtures import DIGEST, cloud_snapshot
+
+    cloud_snapshot(fake_cloud)
+    entry = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: []})
+    sboom = MockConfigEntry(domain="sboom_ha")
+    sboom.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    registry = er.async_get(hass)
+    pair = devices.async_get_or_create(
+        config_entry_id=sboom.entry_id, identifiers={("sber_stereo_pair", DIGEST)}, name="Stereo"
+    )
+    player = registry.async_get_or_create(
+        "media_player",
+        "sboom_ha",
+        f"sboom_ha_stereo_{DIGEST}",
+        device_id=pair.id,
+        config_entry=sboom,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    for _ in range(2):
+        assert (await panel("toggle_device", device_id="P", enabled=True))["result"]["enabled"]
+        assert entry.options[CONF_ENABLED_DEVICE_UIDS] == ["cloud-uuid"]
+        assert (
+            len(er.async_entries_for_device(registry, pair.id, include_disabled_entities=True)) == 3
+        )
+        await panel("toggle_device", device_id="P", enabled=False)
+        assert devices.async_get(pair.id).config_entries == {sboom.entry_id}
+        assert er.async_entries_for_device(registry, pair.id, include_disabled_entities=True) == [
+            player
+        ]
+
+
 def _cloud_with_two_lamps(fake_cloud: FakeSberCloud) -> None:
     fake_cloud.devices = [
         device("lamp-1", reported=[{"key": "on_off", "type": "BOOL", "bool_value": True}]),

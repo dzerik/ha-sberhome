@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import STATE_OFF, STATE_ON, Platform
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import STATE_OFF, STATE_ON, EntityCategory, Platform
 
 from ...aiosber.dto import AttributeValueDto, ColorValue
 from ...aiosber.dto.enums import AttributeValueType
@@ -104,7 +105,7 @@ def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[
                 name=name,
                 state=pair.status,
                 sber_category=category,
-                entity_category="diagnostic",
+                entity_category=EntityCategory.DIAGNOSTIC,
             ),
             HaEntityData(
                 platform=Platform.BINARY_SENSOR,
@@ -112,7 +113,7 @@ def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[
                 name=name,
                 state=(STATE_ON if online else STATE_OFF) if isinstance(online, bool) else None,
                 sber_category=category,
-                entity_category="diagnostic",
+                entity_category=EntityCategory.DIAGNOSTIC,
                 state_attribute_key="online",
             ),
         ]
@@ -150,7 +151,7 @@ def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[
             reported[av.key] = _normalize_value(av, decl_types.get(av.key))
     power_assumed = False
     for av in dto.desired_state:
-        if not av.key:
+        if not av.key or (category == "sber_speaker" and av.key == "position"):
             continue
         if not _is_fresh_desired(av.last_sync, reported_ts.get(av.key)):
             continue
@@ -186,6 +187,28 @@ def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[
         ha_value = spec.codec.to_ha(raw_value)
         suffix = key
         entity_name = f"{name} {suffix.replace('_', ' ').title()}"
+        options = spec.options
+        enabled = spec.enabled_by_default
+        if category == "sber_speaker" and key == "position":
+            inline = next((a.enum_values for a in dto.attributes or [] if a.key == key), None)
+            options = (
+                tuple(inline.values) if inline and inline.values else ("none", "left", "right")
+            )
+            enabled = any(cmd.key == key for cmd in dto.commands or [])
+            entities.append(
+                HaEntityData(
+                    platform=Platform.SENSOR,
+                    unique_id=f"{device_id}_stereo_channel",
+                    name=entity_name,
+                    state=ha_value,
+                    state_attribute_key=key,
+                    device_class=SensorDeviceClass.ENUM,
+                    options=options,
+                    sber_category=category,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    icon=spec.icon,
+                )
+            )
 
         # Determine state based on platform
         if spec.platform is Platform.BINARY_SENSOR or spec.platform is Platform.SWITCH:
@@ -206,13 +229,13 @@ def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[
                 icon=spec.icon or spec.codec.icon,
                 state_attribute_key=key,
                 sber_category=category,
-                options=spec.options,
+                options=options,
                 min_value=spec.min_value,
                 max_value=spec.max_value,
                 step=spec.step,
                 event_types=spec.event_types,
                 command_value=spec.command_value,
-                enabled_by_default=spec.enabled_by_default,
+                enabled_by_default=enabled,
                 suggested_display_precision=spec.codec.suggested_display_precision,
             )
         )

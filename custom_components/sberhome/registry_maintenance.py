@@ -24,13 +24,31 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .const import DOMAIN, LOGGER, PRUNE_MIN_CONSECUTIVE_MISSES
+from .const import DOMAIN, LOGGER, PRUNE_MIN_CONSECUTIVE_MISSES, STEREO_MERGE_DOMAIN
 from .identity import device_match_keys
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.device_registry import DeviceRegistry
 
     from .aiosber import StateCache
+
+
+def _unlink(hass: HomeAssistant, registry: DeviceRegistry, device_id: str, entry_id: str) -> None:
+    """Keep local SBoom players and their registry settings on shared devices."""
+    device = registry.async_get(device_id)
+    if device and len(device.config_entries) > 1:
+        from homeassistant.helpers import entity_registry as er
+
+        entities = er.async_get(hass)
+        for entity in er.async_entries_for_device(
+            entities, device_id, include_disabled_entities=True
+        ):
+            if entity.config_entry_id == entry_id:
+                entities.async_remove(entity.entity_id)
+        registry.async_update_device(device_id, remove_config_entry_id=entry_id)
+    else:
+        registry.async_remove_device(device_id)
 
 
 def prune_stale_devices(
@@ -87,7 +105,7 @@ def prune_stale_devices(
                 counters.pop(key, None)
 
         for dev_reg_id, reason in doomed:
-            device_reg.async_remove_device(dev_reg_id)
+            _unlink(hass, device_reg, dev_reg_id, config_entry_id)
             LOGGER.info("Удалена запись устройства %s (%s)", dev_reg_id, reason)
         return len(doomed)
     except Exception:
@@ -143,6 +161,8 @@ def remove_unlinked_devices(
     hass: HomeAssistant,
     state_cache: StateCache,
     removed_ids: set[str],
+    entry_id: str,
+    stereo_bindings: dict[str, str],
 ) -> None:
     """Удалить из реестра устройства, отвязанные пользователем.
 
@@ -155,6 +175,11 @@ def remove_unlinked_devices(
     from homeassistant.helpers import device_registry as dr
 
     device_reg = dr.async_get(hass)
+    for uid, digest in stereo_bindings.items():
+        if not removed_ids.isdisjoint(device_match_keys(state_cache.get_device(uid), uid)):
+            pair = device_reg.async_get_device(identifiers={(STEREO_MERGE_DOMAIN, digest)})
+            if pair and entry_id in pair.config_entries:
+                _unlink(hass, device_reg, pair.id, entry_id)
     for sber_device_id in removed_ids:
         dto = state_cache.get_device(sber_device_id)
         candidates: list[str] = []
@@ -168,7 +193,7 @@ def remove_unlinked_devices(
         for ident in candidates:
             device_entry = device_reg.async_get_device(identifiers={(DOMAIN, ident)})
             if device_entry is not None:
-                device_reg.async_remove_device(device_entry.id)
+                _unlink(hass, device_reg, device_entry.id, entry_id)
                 LOGGER.info(
                     "Отвязанное устройство %s (%s) убрано из реестра",
                     device_entry.name_by_user or device_entry.name,

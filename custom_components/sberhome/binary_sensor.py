@@ -18,6 +18,7 @@ from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .sbermap import HaEntityData
+from .stereo_entities import async_setup_stereo_entities
 
 PARALLEL_UPDATES = 0
 """Без ограничения: сущности платформы берут данные у координатора и сами в облако не ходят."""
@@ -32,7 +33,7 @@ async def async_setup_entry(
     entities: list[BinarySensorEntity] = []
     for device_id, ha_entities in coordinator.entities.items():
         for ent in ha_entities:
-            if ent.platform is Platform.BINARY_SENSOR:
+            if ent.platform is Platform.BINARY_SENSOR and ent.sber_category != "sber_stereo_pair":
                 entities.append(SberSbermapBinarySensor(coordinator, device_id, ent))
     # Sber-wide "at_home" — глобальная переменная, читаемая через
     # /scenario/v2/home/variable/at_home. Прикрепляется к virtual
@@ -40,6 +41,7 @@ async def async_setup_entry(
     for home in coordinator.homes:
         entities.append(SberAtHomeBinarySensor(coordinator, home["id"], home["name"]))
     async_add_entities(entities)
+    async_setup_stereo_entities(entry, Platform.BINARY_SENSOR, async_add_entities)
 
 
 class SberSbermapBinarySensor(SberBaseEntity, BinarySensorEntity):

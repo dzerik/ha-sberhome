@@ -65,3 +65,9 @@ def populate(cache: StateCache, **overrides):
         groups=[],
         devices=list(snapshot(**overrides).values()),
     )
+
+
+def cloud_snapshot(fake_cloud, **overrides):
+    fake_cloud.homes[0]["id"] = "home"
+    fake_cloud.rooms[0].update(id="room", parent_id="home")
+    fake_cloud.devices = [dto.to_dict() for dto in snapshot(**overrides).values()]

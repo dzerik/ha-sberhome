@@ -359,6 +359,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # sbermap entities cache (rebuilt from state_cache after each refresh).
         self.entities: dict[str, list[HaEntityData]] = {}
         self.stereo_pairs: dict[str, Pair] = {}
+        self.stereo_bindings: dict[str, str] = {}
         # Обслуживание реестра — видимое состояние вместо молчаливого best-effort.
         self.registry_maintenance_failures: int = 0
         self.last_prune_removed: int = 0
@@ -907,6 +908,13 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.stereo_pairs = index_pairs(
             all_devices, {uid: self.state_cache.device_home_id(uid) for uid in all_devices}
         )
+        # Retain the last confirmed identity for diagnostic states only.
+        previous = getattr(self, "stereo_bindings", {})
+        self.stereo_bindings = {
+            uid: digest
+            for uid, pair in self.stereo_pairs.items()
+            if (digest := pair.pair_id or previous.get(uid))
+        }
         enabled = self.enabled_device_ids
         self.entities = {
             uid: map_device_to_entities(dto, pair=self.stereo_pairs.get(uid))
@@ -1664,7 +1672,13 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Cleanup device_registry для отвязанных устройств — HA каскадно
         # удалит entities. Логика в registry_maintenance (SOLID-вынос).
-        remove_unlinked_devices(self.hass, self.state_cache, removed_ids)
+        remove_unlinked_devices(
+            self.hass,
+            self.state_cache,
+            removed_ids,
+            self.config_entry.entry_id,
+            getattr(self, "stereo_bindings", {}),
+        )
 
         # Обновляем in-memory фильтр coordinator (до reload). Здесь
         # state_cache не трогаем — только entities фильтруются иначе.
