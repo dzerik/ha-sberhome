@@ -50,6 +50,60 @@ def test_switch_reads_state_and_meta():
     assert ent.extra_state_attributes is None
 
 
+@pytest.mark.asyncio
+async def test_pair_settings_follow_confirmed_device_and_late_speakers():
+    from custom_components.sberhome.aiosber.dto.settings import SettingScreenDto
+    from custom_components.sberhome.number import async_setup_entry
+    from custom_components.sberhome.sbermap import (
+        build_synthetic_equalizer,
+        map_settings_screen_to_entities,
+    )
+
+    entry = MagicMock()
+    coord = entry.runtime_data
+    coord.entities = {"P": []}
+    coord.devices = {"P": MagicMock(serial_number="PAIR")}
+    coord.stereo_bindings = {}
+    screen = SettingScreenDto.from_dict(
+        {
+            "settings": [
+                {
+                    "id": "equalizer",
+                    "type": "EQUALIZER",
+                    "activePreset": "Ровный",
+                    "presets": {"Ровный": [0, 0, 0, 0, 0]},
+                    "userPreset": {"user": [4, 3, 2, 1, 0]},
+                }
+            ]
+        }
+    )
+    coord.staros_settings_entities = {
+        "PAIR": map_settings_screen_to_entities(screen, "stereopair", "PAIR")
+    }
+    entities = []
+    await async_setup_entry(MagicMock(), entry, entities.extend)
+    assert not entities
+    discover = coord.async_add_listener.call_args.args[0]
+    entry.async_on_unload.assert_called_once_with(coord.async_add_listener.return_value)
+    coord.stereo_bindings = {"P": "pair-digest"}
+    discover()
+    discover()
+    assert len(entities) == 5
+    assert entities[0].device_info["identifiers"] == {("sber_stereo_pair", "pair-digest")}
+    assert entities[0].available
+
+    coord.staros_settings_entities = {
+        serial: build_synthetic_equalizer("sberboom-r2", serial) for serial in ("LEFT", "RIGHT")
+    }
+    discover()
+    assert not entities[0].available
+    assert len(entities) == 15
+    assert ("sber_speaker", "LEFT") in entities[5].device_info["identifiers"]
+    assert ("sber_speaker", "RIGHT") in entities[-1].device_info["identifiers"]
+    discover()
+    assert len(entities) == 15
+
+
 def test_equalizer_band_exposes_eq_attributes():
     """Полоса эквалайзера отдаёт eq_group/eq_role/index/frequency для фронтенда."""
     spec = StarosSettingEntity(

@@ -11,13 +11,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.const import Platform
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .action_errors import async_translate_cloud_errors
-from .const import DOMAIN, SPEAKER_MERGE_DOMAIN
-from .coordinator import SberHomeCoordinator
+from .const import DOMAIN, SPEAKER_MERGE_DOMAIN, STEREO_MERGE_DOMAIN
+from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .sbermap import StarosSettingEntity
+
+
+def _pair_id(coordinator: SberHomeCoordinator, serial: str) -> str | None:
+    """Match the StarOS virtual device to exactly one selected Gateway parent."""
+    devices = coordinator.devices
+    matches = [
+        digest
+        for uid, digest in coordinator.stereo_bindings.items()
+        if uid in coordinator.entities and uid in devices and devices[uid].serial_number == serial
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 class SberStarosSettingBase(CoordinatorEntity[SberHomeCoordinator]):
@@ -43,6 +57,14 @@ class SberStarosSettingBase(CoordinatorEntity[SberHomeCoordinator]):
         self._attr_name = spec.name
         self._attr_entity_category = spec.entity_category
         self._attr_entity_registry_enabled_default = spec.enabled_by_default
+        self._pair_id = None
+        if spec.product.lower() == "stereopair":
+            self._pair_id = _pair_id(coordinator, spec.serial)
+            if self._pair_id:
+                self._attr_device_info = DeviceInfo(
+                    identifiers={(STEREO_MERGE_DOMAIN, self._pair_id)}
+                )
+            return
         # Привязка к устройству-колонке (identifiers по serial), чтобы настройки
         # группировались с самим устройством в HA. Плюс общий с sboom_ha
         # identifier — HA сольёт медиа (sboom_ha) и настройки (sberhome) в одну
@@ -56,8 +78,10 @@ class SberStarosSettingBase(CoordinatorEntity[SberHomeCoordinator]):
 
     def _current(self) -> StarosSettingEntity | None:
         """Актуальный дескриптор из координатора (или None, если исчез)."""
+        if self._pair_id and self._pair_id != _pair_id(self.coordinator, self._serial):
+            return None
         for ent in self.coordinator.staros_settings_entities.get(self._serial, []):
-            if ent.node_id == self._node_id:
+            if ent.node_id == self._node_id and ent.product == self._product:
                 return ent
         return None
 
@@ -92,3 +116,33 @@ class SberStarosSettingBase(CoordinatorEntity[SberHomeCoordinator]):
                 self._node_type,
                 value,
             )
+
+
+@callback
+def async_setup_staros_entities(
+    entry: SberHomeConfigEntry,
+    platform: Platform,
+    entity_type: type[SberStarosSettingBase],
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Discover settings when the cloud replaces speakers with a pair or vice versa."""
+    coord = entry.runtime_data
+    known: set[str] = set()
+
+    @callback
+    def discover() -> None:
+        added = []
+        for specs in coord.staros_settings_entities.values():
+            for spec in specs:
+                if spec.platform != platform or spec.unique_id in known:
+                    continue
+                entity = entity_type(coord, spec)
+                if entity.device_info is None:
+                    continue
+                known.add(spec.unique_id)
+                added.append(entity)
+        if added:
+            async_add_entities(added)
+
+    discover()
+    entry.async_on_unload(coord.async_add_listener(discover))

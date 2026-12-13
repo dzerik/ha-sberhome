@@ -44,7 +44,12 @@ from .aiosber.auth import (
     SberIdBearerAuth,
     SberIdTokens,
 )
-from .aiosber.const import AUTH_METHOD_CSAFRONT, AUTH_METHOD_SBERID, COMPANION_BASE_URL
+from .aiosber.const import (
+    AUTH_METHOD_CSAFRONT,
+    AUTH_METHOD_SBERID,
+    COMPANION_BASE_URL,
+    STAROS_SETTINGS_USER_AGENT,
+)
 from .aiosber.transport import HttpTransport
 from .api import REQUEST_TIMEOUT, SberAPI, async_init_ssl
 from .attr_labels import async_load_attr_labels
@@ -420,6 +425,7 @@ def _create_coordinator(
             http=http,
             auth=settings_auth,
             base_url=COMPANION_BASE_URL,
+            user_agent=STAROS_SETTINGS_USER_AGENT,
             auth_header_name="Authorization",
             auth_header_prefix="Bearer ",
         )

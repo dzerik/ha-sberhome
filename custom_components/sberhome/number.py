@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
 from .sbermap import HaEntityData, StarosSettingEntity, build_number_command
-from .staros_settings_entity import SberStarosSettingBase
+from .staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -31,12 +31,8 @@ async def async_setup_entry(
         for ent in ha_entities:
             if ent.platform is Platform.NUMBER:
                 entities.append(SberSbermapNumber(coordinator, device_id, ent))
-    # Настройки-слайдеры умных колонок Сбера (громкость подсказок и т.п.).
-    for specs in coordinator.staros_settings_entities.values():
-        for spec in specs:
-            if spec.platform is Platform.NUMBER:
-                entities.append(SberStarosSettingNumber(coordinator, spec))
     async_add_entities(entities)
+    async_setup_staros_entities(entry, Platform.NUMBER, SberStarosSettingNumber, async_add_entities)
 
 
 class SberSbermapNumber(SberBaseEntity, NumberEntity):

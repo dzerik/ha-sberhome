@@ -429,6 +429,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # ошибка poll'а не валит основной refresh; AuthError выключает
         # домен целиком (SMS-вход не даёт нужный токен).
         self._staros_api = staros_settings_api
+        self._equalizer_lock = asyncio.Lock()
         self.staros_settings_entities: dict[str, list[StarosSettingEntity]] = {}
         self.staros_devices: list[StarosDeviceDto] = []
         self._staros_poll = ThrottledPoll(STAROS_SETTINGS_POLL_INTERVAL_SEC, "StarosSettings")
@@ -1368,7 +1369,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # пресет / полоса) шлёт весь объект целиком, собранный из текущих
         # состояний набора.
         if node_type == "EQUALIZER":
-            await self._write_staros_equalizer(serial, product, node_id, value)
+            # Every edit rewrites the full curve. Build it after the previous edit commits.
+            async with self._equalizer_lock:
+                await self._write_staros_equalizer(serial, product, node_id, value)
             return
         await self._staros_api.set_setting(
             product, serial, node_id, node_type, build_staros_value(node_type, value)
@@ -1404,12 +1407,16 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         enabled = False
         preset: str | None = None
+        presets: dict[str, tuple[float, ...]] = {}
+        user_bands: tuple[float, ...] | None = None
         bands: dict[int, float] = {}
         for e in group:
             if e.eq_role == "enabled":
                 enabled = e.state == STATE_ON
             elif e.eq_role == "preset":
                 preset = e.state
+                presets = e.eq_presets or {}
+                user_bands = e.eq_user_bands
             elif e.eq_role == "band" and e.eq_band_index is not None:
                 bands[e.eq_band_index] = _as_float(e.state)
 
@@ -1417,9 +1424,10 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             enabled = bool(value)
         elif changed.eq_role == "preset":
             preset = str(value)
-            # Выбор именованного пресета выставляет его полосы (если известны).
-            # «Вручную»/неизвестный — оставляем текущие полосы как есть.
-            preset_bands = equalizer_preset_bands(preset)
+            if preset == EQ_PRESET_MANUAL:
+                preset_bands = user_bands
+            else:
+                preset_bands = presets.get(preset) or equalizer_preset_bands(preset)
             if preset_bands is not None:
                 for i in list(bands):
                     if i < len(preset_bands):
@@ -1429,12 +1437,17 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # Ручная правка полосы сбрасывает пресет в пользовательский режим.
             preset = EQ_PRESET_MANUAL
 
+        # A manual edit starts from the displayed curve. Switching presets or
+        # toggling EQ must send the stored personal curve back unchanged.
+        displayed = tuple(bands[i] for i in sorted(bands))
+        if changed.eq_role == "band" and user_bands is not None:
+            user_bands = displayed
         # На сервер пресет уходит как строковый ключ; «Вручную» → "user".
         server_preset = "user" if preset in (None, EQ_PRESET_MANUAL) else preset
         body: dict[str, Any] = {
             "enabled": enabled,
             "activePreset": server_preset,
-            "user": [bands[i] for i in sorted(bands)],
+            "user": list(user_bands if user_bands is not None else displayed),
         }
         await self._staros_api.set_setting(product, serial, changed.eq_group, "EQUALIZER", body)
         self._staros_write_cooldown_until = time.time() + STAROS_WRITE_COOLDOWN_SEC
@@ -1452,7 +1465,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if e.eq_role == "enabled":
                 return dataclasses.replace(e, state=eq_enabled_state)
             if e.eq_role == "preset":
-                return dataclasses.replace(e, state=display_preset)
+                return dataclasses.replace(e, state=display_preset, eq_user_bands=user_bands)
             if e.eq_role == "band" and e.eq_band_index in bands:
                 return dataclasses.replace(e, state=bands[e.eq_band_index])
             return e

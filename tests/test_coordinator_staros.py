@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -31,6 +32,7 @@ def _screen() -> SettingScreenDto:
 def _coord(api) -> SberHomeCoordinator:
     coord = SberHomeCoordinator.__new__(SberHomeCoordinator)
     coord._staros_api = api
+    coord._equalizer_lock = asyncio.Lock()
     coord.staros_settings_entities = {}
     coord.staros_devices = []
     coord._staros_poll = ThrottledPoll(3600, "StarosSettings")
@@ -83,6 +85,133 @@ async def test_staros_synthesizes_equalizer_when_absent():
     eq = [e for e in coord.staros_settings_entities["SN1"] if e.eq_group]
     assert len(eq) == 7  # enabled + preset + 5 полос
     assert any(e.eq_role == "preset" for e in eq)
+
+
+@pytest.mark.asyncio
+async def test_stereopair_has_one_equalizer_target_and_reverts_to_speakers():
+    api = AsyncMock()
+    api.list_devices.return_value = [
+        StarosDeviceDto(device_id="pair", serial_number="PAIR", product="stereopair")
+    ]
+    api.get_settings_deep.return_value = _screen()
+    coord = _coord(api)
+    assert await coord.async_refresh_staros()
+    # Do not let a partial cloud response reset the saved user curve to zeros.
+    assert not any(e.eq_group for e in coord.staros_settings_entities["PAIR"])
+    api.get_settings_deep.return_value = SettingScreenDto.from_dict(
+        {"settings": [{"id": "equalizer", "type": "EQUALIZER", "presets": {"Ровный": [0]}}]}
+    )
+    assert await coord.async_refresh_staros()
+    assert coord.staros_settings_entities["PAIR"] == []
+    api.get_settings_deep.return_value = SettingScreenDto.from_dict(
+        {
+            "settings": [
+                {
+                    "id": "equalizer",
+                    "type": "EQUALIZER",
+                    "enabled": True,
+                    "activePreset": "Ровный",
+                    "userPreset": {"user": [0, 0, 0, 0, 0]},
+                    "presets": {"Ровный": [0, 0, 0, 0, 0], "Басы": [3.5, 1.5, 0, 0, 0]},
+                }
+            ]
+        }
+    )
+    assert await coord.async_refresh_staros()
+    eq = [e for e in coord.staros_settings_entities["PAIR"] if e.eq_group]
+    assert [e.eq_role for e in eq] == ["enabled", "preset", "band", "band", "band", "band", "band"]
+    api.set_setting.assert_not_called()
+    await coord.async_set_staros_setting(
+        "PAIR", "stereopair", "equalizer__preset", "EQUALIZER", "Басы"
+    )
+    api.set_setting.assert_awaited_once()
+    product, serial, node, kind, value = api.set_setting.await_args.args
+    assert (product, serial, node, kind) == ("stereopair", "PAIR", "equalizer", "EQUALIZER")
+    assert value["activePreset"] == "Басы"
+    assert len(value["user"]) == 5
+
+    api.get_settings_deep.return_value = _screen()
+    api.list_devices.return_value = [
+        StarosDeviceDto(device_id=side, serial_number=side, product="sberboom-r2")
+        for side in ("left", "right")
+    ]
+    assert await coord.async_refresh_staros()
+    assert set(coord.staros_settings_entities) == {"left", "right"}
+    for group in coord.staros_settings_entities.values():
+        assert len([e for e in group if e.eq_group]) == 7
+    api.set_setting.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_staros_named_preset_keeps_personal_curve_separate():
+    api = AsyncMock()
+    api.list_devices.return_value = [
+        StarosDeviceDto(device_id="pair", serial_number="PAIR", product="stereopair")
+    ]
+    user = [1, 1.5, 4, 0, 4]
+    flat = [0, 0, 0, 0, 0]
+    bass = [3.5, 1.5, 0, 0, 0]
+    node = {
+        "type": "EQUALIZER",
+        "id": "equalizer",
+        "enabled": True,
+        "activePreset": "Ровный",
+        "userPreset": {"presetName": "Своя настройка", "user": user},
+        "presets": {"Ровный": flat, "Басы": bass},
+        "frequencies": ["300 Гц", "500 Гц", "1.4 кГц", "3,9 кГц", "6.5 кГц"],
+        "minMaxStep": [-4, 4, 0.5],
+    }
+    api.get_settings_deep.return_value = SettingScreenDto.from_dict({"settings": [node]})
+    coord = _coord(api)
+    assert await coord.async_refresh_staros()
+
+    def bands():
+        return [s for s in coord.staros_settings_entities["PAIR"] if s.eq_role == "band"]
+
+    async def write(role, value):
+        await coord.async_set_staros_setting(
+            "PAIR", "stereopair", f"equalizer__{role}", "EQUALIZER", value
+        )
+        return api.set_setting.await_args.args[4]
+
+    assert [s.state for s in bands()] == flat
+    assert [s.eq_frequency for s in bands()] == [300, 500, 1400, 3900, 6500]
+    assert await write("preset", "Басы") == {"enabled": True, "activePreset": "Басы", "user": user}
+    assert [s.state for s in bands()] == bass
+    assert await write("enabled", False) == {"enabled": False, "activePreset": "Басы", "user": user}
+    await write("enabled", True)
+    assert (await write("preset", "Своя настройка"))["activePreset"] == "user"
+    assert [s.state for s in bands()] == user
+    await write("preset", "Ровный")
+    changed = [0, 0.5, 0, 0, 0]
+    assert await write("band_1", 0.5) == {"enabled": True, "activePreset": "user", "user": changed}
+    assert (await write("preset", "Басы"))["user"] == changed
+    await write("preset", "Своя настройка")
+    assert [s.state for s in bands()] == changed
+    node.update(activePreset="user", userPreset={"user": flat})
+    api.get_settings_deep.return_value = SettingScreenDto.from_dict({"settings": [node]})
+    assert await coord.async_refresh_staros()
+    assert (
+        next(e for e in coord.staros_settings_entities["PAIR"] if e.eq_role == "preset").state
+        == "Своя настройка"
+    )
+
+
+@pytest.mark.asyncio
+async def test_two_quick_band_edits_keep_both_changes():
+    api = AsyncMock()
+
+    async def delayed(*args):
+        await asyncio.sleep(0)
+
+    api.set_setting.side_effect = delayed
+    coord = _coord(api)
+    coord.staros_settings_entities = {"SN1": _eq_group()}
+    await asyncio.gather(
+        coord.async_set_staros_setting("SN1", "sberboom", "equalizer__band_0", "EQUALIZER", 2.5),
+        coord.async_set_staros_setting("SN1", "sberboom", "equalizer__band_1", "EQUALIZER", -2.0),
+    )
+    assert api.set_setting.await_args.args[4]["user"][:2] == [2.5, -2.0]
 
 
 @pytest.mark.asyncio
