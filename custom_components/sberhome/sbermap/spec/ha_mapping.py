@@ -16,6 +16,9 @@ from typing import Final
 
 from homeassistant.const import Platform
 
+from ...aiosber.dto import DeviceDto
+from ...aiosber.service.stereo import is_stereo_parent
+
 # ---------------------------------------------------------------------------
 # Sber category → primary HA platform(s)
 # ---------------------------------------------------------------------------
@@ -73,6 +76,7 @@ CATEGORY_TO_HA_PLATFORMS: Final[dict[str, tuple[Platform, ...]]] = {
     # Gateway REST доступны только hub/diag-атрибуты — media-control
     # для своих колонок идёт через VPS и не наш scope. Здесь делаем
     # минимум: онлайн/Zigbee/Matter readiness + LED-индикатор как light.
+    "sber_stereo_pair": (Platform.SENSOR, Platform.BINARY_SENSOR),
     "sber_speaker": (
         Platform.BINARY_SENSOR,
         Platform.LIGHT,
@@ -378,7 +382,7 @@ def resolve_category(
     # тип определяется только по `image_set_type` (`dt_boom_r2_*`).
     # Slug "default" нет в CATEGORY_TO_HA_PLATFORMS — попадаем в fallback
     # по image_set_type, который корректно классифицирует sber_speaker.
-    if slug and slug in CATEGORY_TO_HA_PLATFORMS:
+    if slug and slug != "sber_stereo_pair" and slug in CATEGORY_TO_HA_PLATFORMS:
         return slug
 
     if not image_set_type:
@@ -401,6 +405,11 @@ def resolve_device_category(dto: object) -> str | None:
     Принимает `object` чтобы избежать circular import между sbermap и
     aiosber.dto.device. Реально ожидается DeviceDto.
     """
+    if isinstance(dto, DeviceDto):
+        if is_stereo_parent(dto):
+            return "sber_stereo_pair"
+        if dto.device_info and dto.device_info.model == "stereopair":
+            return None
     return resolve_category(
         getattr(dto, "image_set_type", None),
         slug=getattr(dto, "primary_category_slug", None),

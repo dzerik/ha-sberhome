@@ -48,6 +48,7 @@ from .aiosber.exceptions import ApiError as CoreApiError
 from .aiosber.exceptions import AuthError as CoreAuthError
 from .aiosber.exceptions import RateLimitError
 from .aiosber.exceptions import SberError as CoreSberError
+from .aiosber.service.stereo import Pair, index_pairs
 from .aiosber.transport import HttpTransport
 from .api import SberAPI, async_init_ssl
 from .audio import SpeakerAudioManager
@@ -357,6 +358,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.state_cache: StateCache = self._client.state
         # sbermap entities cache (rebuilt from state_cache after each refresh).
         self.entities: dict[str, list[HaEntityData]] = {}
+        self.stereo_pairs: dict[str, Pair] = {}
         # Обслуживание реестра — видимое состояние вместо молчаливого best-effort.
         self.registry_maintenance_failures: int = 0
         self.last_prune_removed: int = 0
@@ -901,18 +903,16 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         state_cache из кэшированного tree (устаревшего), и optimistic patch
         теряется → UI flicker (ON → OFF → ON).
         """
-        enabled = self.enabled_device_ids
         all_devices = self.state_cache.get_all_devices()
-        if enabled is None:
-            self.entities = {
-                device_id: map_device_to_entities(dto) for device_id, dto in all_devices.items()
-            }
-        else:
-            self.entities = {
-                device_id: map_device_to_entities(dto)
-                for device_id, dto in all_devices.items()
-                if device_id in enabled
-            }
+        self.stereo_pairs = index_pairs(
+            all_devices, {uid: self.state_cache.device_home_id(uid) for uid in all_devices}
+        )
+        enabled = self.enabled_device_ids
+        self.entities = {
+            uid: map_device_to_entities(dto, pair=self.stereo_pairs.get(uid))
+            for uid, dto in all_devices.items()
+            if enabled is None or uid in enabled
+        }
 
     def _derive_data(self) -> dict[str, Any]:
         """Derive coordinator.data from state_cache (for HA framework compat).
@@ -1974,6 +1974,13 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
 
         new_dto = self.state_cache.patch_device_state(device_id, msg.state.reported_state)
+        pairs = getattr(self, "stereo_pairs", {})
+        if new_dto and (device_id in pairs or new_dto.parent_id in pairs):
+            # A hidden child can change the topology of a selected parent.
+            self._rebuild_entities_from_state_cache()
+            self._async_apply_push_data(self._derive_data())
+            self._maybe_trigger_staros_from_push(new_dto)
+            return
         if new_dto is not None:
             self.entities[device_id] = map_device_to_entities(new_dto)
         # Инкрементальный patch `coordinator.data` вместо `_derive_data()` —

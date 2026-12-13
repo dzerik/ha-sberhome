@@ -27,6 +27,8 @@ ALLOWED_EXTRA: dict[str, set[Platform]] = {
     # IndicatorAPI (не через FEATURE_SPECS) — см. комментарий в
     # category_specs.py "sber_speaker".
     "sber_speaker": {Platform.LIGHT},
+    # Состав и связь создаются вместе по подтверждённому pair_id.
+    "sber_stereo_pair": {Platform.BINARY_SENSOR},
 }
 
 

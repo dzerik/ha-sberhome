@@ -15,6 +15,7 @@ from homeassistant.const import STATE_OFF, STATE_ON, Platform
 
 from ...aiosber.dto import AttributeValueDto, ColorValue
 from ...aiosber.dto.enums import AttributeValueType
+from ...aiosber.service.stereo import Pair
 from ..spec.ha_mapping import resolve_device_category
 from ._types import HaEntityData
 from .category_specs import CATEGORY_SPECS, build_primary_entity
@@ -77,7 +78,7 @@ def _is_fresh_desired(desired_ts: str | None, reported_ts: str | None) -> bool:
     return desired_ts >= reported_ts
 
 
-def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
+def map_device_to_entities(dto: DeviceDto, *, pair: Pair | None = None) -> list[HaEntityData]:
     """Map a single Sber DeviceDto → list of HA entities.
 
     Two-level dispatch:
@@ -90,6 +91,31 @@ def map_device_to_entities(dto: DeviceDto) -> list[HaEntityData]:
 
     device_id = dto.id or ""
     name = dto.display_name or device_id
+    if category == "sber_stereo_pair":
+        # Never interpret the virtual parent's staros_* flags as controls.
+        if not pair or not pair.pair_id:
+            return []
+        prefix = f"stereo_{pair.pair_id}"
+        online = dto.reported_value("online")
+        return [
+            HaEntityData(
+                platform=Platform.SENSOR,
+                unique_id=f"{prefix}_topology",
+                name=name,
+                state=pair.status,
+                sber_category=category,
+                entity_category="diagnostic",
+            ),
+            HaEntityData(
+                platform=Platform.BINARY_SENSOR,
+                unique_id=f"{prefix}_online",
+                name=name,
+                state=(STATE_ON if online else STATE_OFF) if isinstance(online, bool) else None,
+                sber_category=category,
+                entity_category="diagnostic",
+                state_attribute_key="online",
+            ),
+        ]
 
     # Build reported values dict: key → raw value.
     # Desired может перекрывать reported ТОЛЬКО если у desired есть свежий
