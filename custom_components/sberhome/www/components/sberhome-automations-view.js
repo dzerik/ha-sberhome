@@ -1,18 +1,7 @@
-/**
- * Automations wrapper — segmented control «Intents | Listeners | TTS».
- *
- * Контейнер для трёх подвью:
- * - sberhome-intents-view — голосовые сценарии Sber (read/write).
- * - sberhome-listeners-view — YAML-описанные триггеры из configuration.yaml.
- * - sberhome-tts-view — 🧪 EXPERIMENTAL TTS surrogate (run-time edit Sber-сценария
- *   для произнесения произвольного текста через колонки).
- *
- * Listeners-вью эмитит CustomEvent("listeners-count", {detail: {count}}),
- * чтобы показывать бейдж рядом с табом.
- */
+/** Panel sections share navigation, but only the active view owns resources. */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { mobileBase } from "../mobile-css.js";
+import { icon, panelBase, tabList } from "../panel-ui.js";
 
 // Subviews импортируются ДИНАМИЧЕСКИ с тем же cache-buster `?v=…`, что
 // у самого этого модуля. Иначе браузер навсегда кэширует подмодули
@@ -39,95 +28,80 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
       homes: { attribute: false },
       selectedHomeId: { attribute: false },
       _section: { state: true },
+      _compact: { state: true },
+      _expanded: { state: true },
       _listenersCount: { state: true },
       _groups: { state: true },
     };
   }
 
   static get styles() {
-    return [css`
+    return [panelBase, css`
       :host { display: block; }
-      /* Подтабы — chip-стиль, единый с табом «Колонки» (speakers-view). */
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin: 12px 16px;
+      .workspace {
+        display: grid; grid-template-columns: 230px minmax(0, 1fr);
+        align-items: start; gap: 28px; padding: 22px 20px;
+        max-width: 1440px;
       }
-      .chip {
-        border: 1px solid var(--divider-color, #ccc);
-        background: transparent;
-        color: var(--secondary-text-color, #666);
-        border-radius: 999px;
-        padding: 6px 14px;
-        font-size: 13px;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
+      aside, [role="tabpanel"] { min-width: 0; }
+      .quick { margin-block-start: 24px; border-block-start: 1px solid var(--sh-line); padding-top: 16px; }
+      .quick-title, .disclosure, .state-row {
+        display: flex; align-items: center; gap: 10px; text-align: start;
       }
-      .chip.active {
-        background: var(--primary-color, #03a9f4);
-        border-color: var(--primary-color, #03a9f4);
-        color: #fff;
+      .quick-title, .disclosure { font-size: 13px; font-weight: 600; color: var(--sh-muted); }
+      .quick-title { margin: 0 0 6px; }
+      .disclosure, .state-row {
+        width: 100%; padding: 6px 0; border: 0; min-height: 44px; background: none;
       }
-      .count {
-        font-size: 11px;
-        line-height: 1;
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: var(--divider-color, #ddd);
-        color: var(--primary-text-color);
+      .disclosure svg:last-child, .state-row .track { margin-inline-start: auto; }
+      .disclosure[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+      .state-row span { overflow-wrap: anywhere; }
+      .state-row small { display: block; color: var(--sh-muted); font-size: 12px; }
+      .state-row:enabled:hover { color: var(--sh-accent); }
+      .track {
+        flex: none; width: 34px; height: 20px; padding: 3px; border-radius: 12px;
+        background: var(--sh-muted);
       }
-      .chip.active .count {
-        background: rgba(255, 255, 255, 0.3);
-        color: #fff;
+      .track::before {
+        content: ""; display: block; width: 14px; height: 14px;
+        border-radius: 50%; background: var(--sh-surface);
       }
-      /* Глобальная переменная «я дома» — управляет сберовскими сценариями. */
-      .athome {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin: 12px 16px 0;
-        font-size: 14px;
-        color: var(--primary-text-color);
+      .state-row[aria-checked="true"] .track { background: var(--sh-accent); }
+      .state-row[aria-checked="true"] .track::before { margin-inline-start: auto; }
+      @media (prefers-reduced-motion: no-preference) {
+        .track { transition: background .15s; }
       }
-      .athome .toggle {
-        margin-left: auto;
-        border: 1px solid var(--divider-color, #ccc);
-        background: transparent;
-        color: var(--secondary-text-color, #666);
-        border-radius: 999px;
-        padding: 6px 16px;
-        font-size: 13px;
-        cursor: pointer;
+      @media (forced-colors: active) {
+        .track { border: 1px solid; }
+        .track::before { background: ButtonText; }
       }
-      .athome .toggle.on {
-        background: var(--primary-color, #03a9f4);
-        border-color: var(--primary-color, #03a9f4);
-        color: #fff;
-      }
-      .athome .toggle[disabled] {
-        opacity: 0.5;
-        cursor: default;
-      }
-      .section-title {
-        margin: 16px 16px 4px;
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: var(--secondary-text-color, #888);
-      }
-      .athome small {
-        color: var(--secondary-text-color, #888);
-        font-size: 12px;
-      }
-    `, mobileBase];
+      .compact { display: block; padding: 0 12px 16px; }
+      .compact .sh-tabs { gap: 18px; }
+      .compact .sh-tab { font-size: 13px; gap: 6px; }
+      .compact .quick { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--sh-line); }
+      .compact aside { margin-bottom: 14px; }
+      .compact .state-row { padding-inline: 4px; }
+    `];
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._resize = new ResizeObserver(([entry]) => {
+      this._compact = entry.contentRect.width < 820;
+    });
+    this._resize.observe(this);
+  }
+
+  disconnectedCallback() {
+    this._resize?.disconnect();
+    super.disconnectedCallback();
   }
 
   constructor() {
     super();
     this._section = "intents";
+    this._compact = false;
+    this._expanded = false;
     this._listenersCount = 0;
     this.homes = [];
     this.selectedHomeId = null;
@@ -136,6 +110,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
   }
 
   updated(changed) {
+    if (this._compact && (changed.has("_compact") || changed.has("_section"))) {
+      const current = this.renderRoot.querySelector('.sh-tab[aria-selected="true"]');
+      current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
     if (changed.has("hass") && this.hass && !this._groupsFetched) {
       this._groupsFetched = true;
       this._fetchGroups();
@@ -151,14 +129,14 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
     }
   }
 
-  _groupState(entityId) {
+  _switchState(entityId) {
     const st = entityId ? this.hass?.states?.[entityId] : null;
     if (!st) return null;
     return { on: st.state === "on", available: st.state !== "unavailable" && st.state !== "unknown" };
   }
 
-  _toggleGroup(group) {
-    const s = this._groupState(group.entity_id);
+  _toggleSwitch(group) {
+    const s = this._switchState(group.entity_id);
     if (!s?.available) return;
     this.hass.callService("switch", s.on ? "turn_off" : "turn_on", {
       entity_id: group.entity_id,
@@ -169,91 +147,69 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
     this._listenersCount = ev.detail?.count ?? 0;
   }
 
-  // Все HA-сущности переменной «я дома» (switch.…at_home) по домам аккаунта.
-  _atHomes() {
-    const states = this.hass?.states || {};
-    const out = [];
-    for (const [id, st] of Object.entries(states)) {
-      if (id.startsWith("switch.") && id.includes("at_home")) {
-        const fn = st.attributes?.friendly_name || id;
-        // Имя дома — в скобках («At home (Мой дом)»). Сущности без скобок —
-        // легаси-глобальный свитч (до 5.24.2) — пропускаем.
-        const m = fn.match(/\(([^)]+)\)/);
-        if (!m) continue;
-        out.push({
-          id,
-          label: m[1],
-          on: st.state === "on",
-          available: st.state !== "unavailable" && st.state !== "unknown",
-        });
-      }
-    }
-    out.sort((a, b) => a.label.localeCompare(b.label));
-    return out;
+  _homeControls() {
+    return this.homes
+      .filter(home => home.at_home_entity_id && (!this.selectedHomeId || home.id === this.selectedHomeId))
+      .map(home => ({ name: home.name, entity_id: home.at_home_entity_id }));
   }
 
-  _toggleAtHome(entity) {
-    if (!entity?.available) return;
-    this.hass.callService("switch", entity.on ? "turn_off" : "turn_on", {
-      entity_id: entity.id,
-    });
+  _renderSwitch(label, detail, state, toggle) {
+    return html`<button type="button" class="state-row" role="switch"
+      aria-label=${label} aria-checked=${Boolean(state?.on)} ?disabled=${!state?.available}
+      @click=${toggle}>
+      <span>${label}<small>${state?.available ? detail : this.t("automation.offline")}</small></span>
+      <span class="track" aria-hidden="true"></span>
+    </button>`;
+  }
+
+  _quickControls() {
+    const homes = this._homeControls();
+    const groups = this._groups.filter(g => !this.selectedHomeId || g.home_id === this.selectedHomeId);
+    if (!homes.length && !groups.length) return "";
+    const title = this.t("automation.controls");
+    return html`<section class="quick">
+      ${this._compact
+        ? html`<button type="button" class="disclosure" aria-expanded=${this._expanded}
+            aria-controls="quick-settings" @click=${() => { this._expanded = !this._expanded; }}>
+            ${icon("home")}${title}${icon("down")}
+          </button>`
+        : html`<h2 class="quick-title">${icon("home")}${title}</h2>`}
+      <div id="quick-settings" ?hidden=${this._compact && !this._expanded}>
+        ${homes.map((home) => {
+          const state = this._switchState(home.entity_id);
+          return this._renderSwitch(home.name, this.t(state?.on ? "automations.at_home" : "automations.away"),
+            state, () => this._toggleSwitch(home));
+        })}
+        ${groups.map((group) => this._renderSwitch(group.name,
+          this.t("automation.devices", { n: group.device_count }), this._switchState(group.entity_id),
+          () => this._toggleSwitch(group)))}
+      </div>
+    </section>`;
   }
 
   render() {
-    const atHomes = this._atHomes();
-    return html`
-      ${atHomes.map(
-        (a) => html`<div class="athome">
-          <span>🏠 ${a.label}</span>
-          <button
-            class="toggle ${a.on ? "on" : ""}"
-            ?disabled=${!a.available}
-            @click=${() => this._toggleAtHome(a)}
-          >${a.on ? this.t("automations.at_home") : this.t("automations.away")}</button>
-        </div>`,
-      )}
-
-      ${this._groups.length
-        ? html`<div class="section-title">🔀 ${this.t("automations.section_groups")}</div>
-            ${this._groups.map((g) => {
-              const s = this._groupState(g.entity_id);
-              return html`<div class="athome">
-                <span>${g.name} <small>(${g.device_count})</small></span>
-                <button
-                  class="toggle ${s?.on ? "on" : ""}"
-                  ?disabled=${!s || !s.available}
-                  @click=${() => this._toggleGroup(g)}
-                >${s?.on ? this.t("common.on") : this.t("common.off")}</button>
-              </div>`;
-            })}`
-        : ""}
-
-      <div class="chips">
-        <button
-          class="chip ${this._section === "intents" ? "active" : ""}"
-          @click=${() => (this._section = "intents")}
-        >🎤 ${this.t("tab.scenarios")}</button>
-        <button
-          class="chip ${this._section === "listeners" ? "active" : ""}"
-          @click=${() => (this._section = "listeners")}
-        >⚡ ${this.t("tab.listeners")}${this._listenersCount
-          ? html`<span class="count">${this._listenersCount}</span>`
-          : ""}</button>
-        <button
-          class="chip ${this._section === "tts" ? "active" : ""}"
-          @click=${() => (this._section = "tts")}
-        >🔊 ${this.t("tab.tts")}</button>
-        <button
-          class="chip ${this._section === "ttc" ? "active" : ""}"
-          @click=${() => (this._section = "ttc")}
-        >🎙 ${this.t("tab.ttc")}</button>
-        <button
-          class="chip ${this._section === "voice" ? "active" : ""}"
-          aria-pressed=${this._section === "voice"}
-          @click=${() => (this._section = "voice")}
-        >${this.t("voice.chip")}</button>
+    const tabs = [
+      { id: "intents", label: this.t("tab.scenarios"), icon: "scenarios" },
+      { id: "listeners", label: this.t("tab.listeners"), icon: "listeners", count: this._listenersCount },
+      { id: "tts", label: this.t("tab.tts"), icon: "tts" },
+      { id: "ttc", label: this.t("tab.ttc"), icon: "ttc" },
+      { id: "voice", label: this.t("voice.chip"), icon: "voice" },
+    ];
+    return html`<div class="workspace ${this._compact ? "compact" : ""}">
+      <aside>
+        ${tabList({ id: "automation", label: this.t("tab.automations"), tabs,
+          active: this._section, vertical: !this._compact,
+          select: (id) => { this._section = id; } })}
+        ${this._quickControls()}
+      </aside>
+      <div id="automation" role="tabpanel" aria-labelledby=${"automation-" + this._section}>
+        ${this._renderSection()}
       </div>
+    </div>`;
+  }
 
+  _renderSection() {
+    return html`
       ${this._section === "intents"
         ? html`<sberhome-intents-view
             .hass=${this.hass}
@@ -266,10 +222,10 @@ export class SberhomeAutomationsView extends Localized(LitElement) {
             @listeners-count=${this._onListenersCount}
           ></sberhome-listeners-view>`
         : this._section === "tts"
-        ? html`<sberhome-tts-view .hass=${this.hass}></sberhome-tts-view>`
+        ? html`<sberhome-tts-view .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}></sberhome-tts-view>`
         : this._section === "ttc"
-        ? html`<sberhome-ttc-view .hass=${this.hass}></sberhome-ttc-view>`
-        : html`<sberhome-voice-view .hass=${this.hass}></sberhome-voice-view>`}
+        ? html`<sberhome-ttc-view .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}></sberhome-ttc-view>`
+        : html`<sberhome-voice-view .hass=${this.hass} .selectedHomeId=${this.selectedHomeId}></sberhome-voice-view>`}
     `;
   }
 }

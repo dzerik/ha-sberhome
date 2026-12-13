@@ -11,8 +11,8 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { mobileBase } from "../mobile-css.js";
-import { Localized } from "../i18n/index.js";
+import { panelBase } from "../panel-ui.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 /** Поля формы в порядке показа; шаг ввода — единственное, что знает панель. */
 export const FIELDS = [
@@ -151,41 +151,23 @@ export class SberHomeSettings extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; padding: 16px; max-width: 560px; }
+    return [panelBase, css`
+      :host { display: block; padding: 22px 20px; max-width: 600px; }
       .field { margin-bottom: 16px; }
       label { display: block; margin-bottom: 4px; color: var(--primary-text-color); font-size: 14px; }
       .hint { color: var(--secondary-text-color); font-size: 12px; margin-top: 4px; }
-      input[type="number"] {
-        box-sizing: border-box;
-        padding: 8px 12px;
-        border-radius: 6px;
-        background: var(--card-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        width: 100%;
-      }
+      input[type="number"] { width: 100%; }
       input[aria-invalid="true"] { border-color: var(--error-color, #f44336); }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
-      button, .file-label {
-        padding: 10px 20px;
-        border-radius: 6px;
-        background: var(--primary-color);
-        color: #fff;
-        border: none;
-        cursor: pointer;
-        font-size: 14px;
+      .file-label { cursor: pointer; margin: 0; }
+      .file-label:focus-within { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
+      @media (max-width: 720px) {
+        :host { padding: 14px 12px; }
+        .actions > * { flex: 1 1 100%; }
       }
-      button:disabled { opacity: 0.5; cursor: default; }
-      button.secondary, .file-label {
-        background: var(--secondary-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-      }
-      button:focus-visible, .file-label:focus-within { outline: 2px solid var(--primary-color); outline-offset: 2px; }
       h3 { margin: 0 0 8px; font-size: 15px; }
       .file-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-    `, mobileBase];
+    `];
   }
 
   render() {
@@ -197,7 +179,7 @@ export class SberHomeSettings extends Localized(LitElement) {
         const id = `field-${f.key}`;
         return html`<div class="field">
           <label for=${id}>${this.t(`settings.field.${f.key}`)}</label>
-          <input id=${id} type="number" min=${limits.min} max=${limits.max} step=${f.step}
+          <input class="sh-field" id=${id} type="number" min=${limits.min} max=${limits.max} step=${f.step}
             aria-invalid=${invalid.includes(f.key) ? "true" : "false"}
             .value=${String(this._settings[f.key] ?? "")}
             @input=${(e) => this._onInput(f.key, e.target.value)}>
@@ -205,17 +187,17 @@ export class SberHomeSettings extends Localized(LitElement) {
         </div>`;
       })}
       <div class="actions">
-        <button @click=${this._save} ?disabled=${!this._dirty || this._busy || invalid.length > 0}>
+        <button class="sh-action primary" @click=${this._save} ?disabled=${!this._dirty || this._busy || invalid.length > 0}>
           ${this.t("settings.save")}
         </button>
-        <button class="secondary" @click=${this._resetDefaults} ?disabled=${this._busy}>${this.t("settings.reset")}</button>
-        <button class="secondary" @click=${this._refresh}>${this.t("settings.refresh")}</button>
+        <button class="sh-action" @click=${this._resetDefaults} ?disabled=${this._busy}>${this.t("settings.reset")}</button>
+        <button class="sh-action" @click=${this._refresh}>${this.t("settings.refresh")}</button>
       </div>
       <h3>${this.t("settings.backup")}</h3>
       <div class="hint" style="margin-bottom:8px">${this.t("settings.backup_hint")}</div>
       <div class="actions">
-        <button class="secondary" @click=${this._export}>${this.t("settings.export")}</button>
-        <label class="file-label">
+        <button class="sh-action" @click=${this._export}>${this.t("settings.export")}</button>
+        <label class="sh-action file-label">
           ${this.t("settings.import")}
           <input type="file" accept="application/json,.json" @change=${this._import} ?disabled=${this._busy}>
         </label>

@@ -13,12 +13,13 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { mobileBase } from "../mobile-css.js";
+import { icon, listStyles, panelBase, searchField } from "../panel-ui.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 /** Сколько миллисекунд «взведённая» кнопка удаления ждёт второго нажатия. */
 const DELETE_CONFIRM_MS = 5000;
 
-class SberHomeIntentsView extends LitElement {
+class SberHomeIntentsView extends Localized(LitElement) {
   static get properties() {
     return {
       hass: { type: Object },
@@ -100,7 +101,7 @@ class SberHomeIntentsView extends LitElement {
       list = list.filter((it) => it.home_id === this.selectedHomeId);
     }
     if (this._filter) {
-      const f = this._filter.toLowerCase();
+      const f = this._filter.trim().toLowerCase();
       list = list.filter((it) => {
         if ((it.name || "").toLowerCase().includes(f)) return true;
         return (it.phrases || []).some((p) => (p || "").toLowerCase().includes(f));
@@ -123,7 +124,7 @@ class SberHomeIntentsView extends LitElement {
     this._editingIntent = {
       name: "",
       phrases: [],
-      actions: [{ type: "ha_event_only", data: {} }],
+      actions: [],
       enabled: true,
       home_id: this._defaultHomeIdForNew(),
     };
@@ -157,7 +158,7 @@ class SberHomeIntentsView extends LitElement {
       this._pendingDeleteTimer = setTimeout(() => {
         this._pendingDeleteId = null;
       }, DELETE_CONFIRM_MS);
-      this._toast(`Нажмите 🗑 ещё раз, чтобы удалить «${intent.name}». Sber-сценарий тоже удалится.`, "info");
+      this._toast(this.t("automation.deletePrompt", { name: intent.name }), "info");
       return;
     }
     clearTimeout(this._pendingDeleteTimer);
@@ -167,10 +168,10 @@ class SberHomeIntentsView extends LitElement {
         type: "sberhome/intents/delete",
         intent_id: intent.id,
       });
-      this._toast(`Удалён: ${intent.name}`, "success");
+      this._toast(this.t("scenario.deleted", { name: intent.name }), "success");
       await this._fetchAll();
     } catch (e) {
-      this._toast(`Ошибка: ${e.message || e}`, "error");
+      this._toast(this.t("common.error", { error: e.message || e }), "error");
     }
   }
 
@@ -183,10 +184,10 @@ class SberHomeIntentsView extends LitElement {
       });
       const note =
         result?.sber_response?.note ||
-        "HA event fired (Sber-side action не выполняется — произнеси фразу для real test)";
+        this.t("automation.testHint");
       this._toast(note, "success");
     } catch (e) {
-      this._toast(`Ошибка: ${e.message || e}`, "error");
+      this._toast(this.t("common.error", { error: e.message || e }), "error");
     }
   }
 
@@ -204,140 +205,57 @@ class SberHomeIntentsView extends LitElement {
     if (!iso) return "—";
     try {
       const d = new Date(iso);
-      const now = new Date();
-      const diffSec = Math.round((now - d) / 1000);
-      if (diffSec < 60) return `${diffSec} с назад`;
-      if (diffSec < 3600) return `${Math.round(diffSec / 60)} мин назад`;
-      if (diffSec < 86400) return `${Math.round(diffSec / 3600)} ч назад`;
-      return d.toLocaleDateString("ru-RU");
+      const lang = this.hass?.language || "ru";
+      const seconds = Math.round((d.getTime() - Date.now()) / 1000);
+      if (Math.abs(seconds) >= 86400) return d.toLocaleDateString(lang);
+      const scale = Math.abs(seconds) < 60 ? 1 : Math.abs(seconds) < 3600 ? 60 : 3600;
+      return new Intl.RelativeTimeFormat(lang, { style: "short" }).format(
+        Math.round(seconds / scale), scale === 1 ? "second" : scale === 60 ? "minute" : "hour"
+      );
     } catch {
       return iso;
     }
   }
 
   static get styles() {
-    return [css`
-      :host { display: block; padding: 16px; }
-      .toolbar {
-        display: flex; gap: 12px; align-items: center;
-        margin-bottom: 16px; flex-wrap: wrap;
+    return [panelBase, listStyles, css`
+      .item { cursor: pointer; }
+      .item:hover { background: var(--sh-hover); }
+      .item:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+      .item:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+      .actions { display: flex; align-items: center; }
+      .danger:enabled:hover, .armed { color: var(--error-color, #b3261e); background: var(--sh-hover); }
+      .armed { outline: 1px solid currentColor; }
+      @container (max-width: 480px) {
+        .toolbar .primary { padding: 0; width: 44px; flex: none; }
+        .toolbar .primary span { display: none; }
+        .actions .sh-icon { width: 36px; }
       }
-      input[type="search"] {
-        flex: 1; min-width: 200px; padding: 8px 12px;
-        border-radius: 6px; border: 1px solid var(--divider-color);
-        background: var(--card-background-color); color: var(--primary-text-color);
+      @container (max-width: 340px) {
+        .item { align-items: start; flex-direction: column; }
+        .actions { align-self: end; }
       }
-      button.primary {
-        padding: 8px 16px; border-radius: 6px;
-        border: none; cursor: pointer;
-        background: var(--primary-color); color: #fff;
-        font-weight: 500;
-      }
-      button.primary:hover { opacity: 0.9; }
-      .counter {
-        font-size: 13px;
-        color: var(--secondary-text-color);
-      }
-      .empty {
-        text-align: center; padding: 48px 16px;
-        color: var(--secondary-text-color);
-      }
-      .intent-list {
-        display: flex; flex-direction: column; gap: 8px;
-      }
-      .intent-row {
-        background: var(--card-background-color);
-        border-radius: 8px; padding: 12px 16px;
-        display: grid;
-        grid-template-columns: 1fr auto auto auto;
-        gap: 12px; align-items: center;
-        cursor: pointer;
-        transition: background 0.15s;
-      }
-      .intent-row:hover { background: var(--secondary-background-color); }
-      .intent-row.read-only {
-        opacity: 0.85;
-        border-left: 3px solid var(--warning-color, #f5a623);
-      }
-      .intent-name {
-        font-weight: 500; font-size: 15px;
-        margin-bottom: 4px;
-      }
-      .intent-meta {
-        font-size: 13px; color: var(--secondary-text-color);
-        display: flex; gap: 16px; flex-wrap: wrap;
-      }
-      .badge {
-        display: inline-block; padding: 2px 8px; border-radius: 4px;
-        font-size: 11px;
-        background: var(--secondary-background-color);
-      }
-      .badge.disabled {
-        background: var(--error-color); color: #fff;
-      }
-      .badge.read-only {
-        background: var(--warning-color, #f5a623); color: #fff;
-      }
-      .badge.fired {
-        background: var(--success-color, #4caf50); color: #fff;
-      }
-      .badge.home {
-        background: var(--info-color, #03a9f4); color: #fff;
-      }
-      .icon-btn {
-        background: transparent; border: 1px solid var(--divider-color);
-        padding: 6px 10px; border-radius: 6px; cursor: pointer;
-        color: var(--primary-text-color);
-        font-size: 13px;
-      }
-      .icon-btn:hover { background: var(--secondary-background-color); }
-      .icon-btn.danger { color: var(--error-color); border-color: var(--error-color); }
-      .icon-btn.danger:hover { background: var(--error-color); color: #fff; }
-      .icon-btn.danger.armed { background: var(--error-color); color: #fff; }
-      .phrases {
-        font-style: italic;
-        color: var(--secondary-text-color);
-        font-size: 13px;
-      }
-      .actions-summary {
-        font-size: 12px;
-        color: var(--secondary-text-color);
-      }
-    `, mobileBase];
+    `];
   }
 
   render() {
     const filtered = this._filtered();
+    const label = this.t("automation.new");
     return html`
       <div class="toolbar">
-        <input
-          type="search"
-          placeholder="Поиск по имени или фразе…"
-          .value=${this._filter}
-          @input=${(e) => (this._filter = e.target.value)}
-        />
-        <button class="primary" @click=${this._onCreateNew}>
-          + Новый intent
+        ${searchField(this.t("automation.search"), this._filter,
+          (value) => { this._filter = value; }, filtered.length, this._intents.length)}
+        <button type="button" class="sh-action primary" aria-label=${label}
+          title=${label} @click=${this._onCreateNew}>
+          ${icon("plus")}<span>${label}</span>
         </button>
-        <span class="counter">
-          ${filtered.length} ${filtered.length === this._intents.length ? "" : `/ ${this._intents.length}`} intent'ов
-        </span>
       </div>
-
       ${this._error
-        ? html`<div class="empty">Ошибка: ${this._error}</div>`
-        : !this._intents.length && !this._loading
-          ? html`
-              <div class="empty">
-                Sber-сценариев пока нет.<br />
-                Нажми «+ Новый intent» — создадим первый.
-              </div>
-            `
-          : html`
-              <div class="intent-list">
-                ${filtered.map((intent) => this._renderIntent(intent))}
-              </div>
-            `}
+        ? html`<div class="empty" role="alert">${this.t("common.error", { error: this._error })}</div>`
+        : filtered.length
+          ? html`<div class="sh-list">${filtered.map((intent) => this._renderIntent(intent))}</div>`
+          : html`<div class="empty">${this._loading ? this.t("automation.loading")
+            : this._filter ? this.t("automation.noMatch") : this.t("automation.empty")}</div>`}
 
       ${this._editingIntent
         ? html`
@@ -363,70 +281,42 @@ class SberHomeIntentsView extends LitElement {
     if (this.selectedHomeId) return "";
     const home = this.homes.find((h) => h.id === intent.home_id);
     if (!home) return "";
-    return html`<span class="badge home">🏡 ${home.name}</span>`;
+    return html`<span>${icon("home")}${home.name}</span>`;
   }
 
   _renderIntent(intent) {
-    const readOnly = !intent.is_ha_managed;
+    const armed = this._pendingDeleteId === intent.id;
+    const name = intent.name || this.t("automation.nameless");
+    const action = (symbol, label, handler, modifier = "") => html`
+      <button type="button" class="sh-icon ${modifier}" title=${label}
+        aria-label=${label + " · " + name}
+        @click=${(event) => { event.stopPropagation(); handler(); }}>
+        ${icon(symbol)}
+      </button>`;
     return html`
-      <div
-        class="intent-row ${readOnly ? "read-only" : ""}"
-        @click=${() => this._onEditIntent(intent)}
-        title=${readOnly
-          ? "Sber-managed — actions с типом не из HA registry, edit ограничен"
-          : "Клик — редактировать"}
-      >
-        <div>
-          <div class="intent-name">${intent.name || "(без имени)"}</div>
-          <div class="phrases">
-            «${(intent.phrases || []).join("», «")}»
-          </div>
-          <div class="intent-meta">
-            <span class="actions-summary">
-              ${(intent.actions || []).map((a) => a.type).join(" · ") || "no-op"}
+      <div class="item" @click=${() => this._onEditIntent(intent)}>
+        <div class="item-body">
+          <div class="item-title">${name}</div>
+          ${intent.phrases?.length
+            ? html`<div class="item-detail">«${intent.phrases.join("», «")}»</div>` : ""}
+          <div class="item-meta">
+            ${this._homeBadge(intent)}
+            <span title=${(intent.actions || []).map((a) => a.type).join(", ")}>
+              ${this.t("automation.actions", { n: intent.actions?.length || 0 })}
             </span>
             ${intent.last_fired_at
-              ? html`<span class="badge fired">
-                  🔥 ${this._formatLastFired(intent.last_fired_at)}
-                </span>`
+              ? html`<span title=${this.t("automation.last")}>${this._formatLastFired(intent.last_fired_at)}</span>`
               : ""}
-            ${!intent.enabled
-              ? html`<span class="badge disabled">disabled</span>`
-              : ""}
-            ${readOnly
-              ? html`<span class="badge read-only">sber-only</span>`
-              : ""}
-            ${this._homeBadge(intent)}
+            ${!intent.enabled ? html`<span class="off">${this.t("automation.disabled")}</span>` : ""}
+            ${!intent.is_ha_managed ? html`<span>${this.t("automation.managed")}</span>` : ""}
           </div>
         </div>
-        <button
-          class="icon-btn"
-          @click=${(e) => this._onTestIntent(intent, e)}
-          title="Симулировать срабатывание (HA event)"
-        >
-          ▶ Test
-        </button>
-        <button
-          class="icon-btn"
-          @click=${(e) => {
-            e.stopPropagation();
-            this._onEditIntent(intent);
-          }}
-          title="Редактировать"
-        >
-          ✎
-        </button>
-        <button
-          class="icon-btn danger ${this._pendingDeleteId === intent.id ? "armed" : ""}"
-          @click=${(e) => {
-            e.stopPropagation();
-            this._onDeleteIntent(intent);
-          }}
-          title=${this._pendingDeleteId === intent.id ? "Нажмите ещё раз для удаления" : "Удалить"}
-          aria-label=${this._pendingDeleteId === intent.id ? "Нажмите ещё раз для удаления" : "Удалить"}
-        >
-          🗑
-        </button>
+        <div class="actions">
+          ${action("play", this.t("automation.test"), () => this._onTestIntent(intent))}
+          ${action("edit", this.t("automation.edit"), () => this._onEditIntent(intent))}
+          ${action("trash", this.t(armed ? "automation.confirm" : "automation.remove"),
+            () => this._onDeleteIntent(intent), armed ? "danger armed" : "danger")}
+        </div>
       </div>
     `;
   }

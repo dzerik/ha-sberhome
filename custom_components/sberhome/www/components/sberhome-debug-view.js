@@ -8,9 +8,9 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import { mobileBase } from "../mobile-css.js";
-import { Localized, backendErrorMessage } from "../i18n/index.js";
-import "./sberhome-json-block.js";
+import { panelBase, tabList } from "../panel-ui.js";
+const { Localized, backendErrorMessage } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 // Форма по возможностям устройства (device_write_schema) — та же, что в
 // редакторе сценариев. Генерирует desired_state из виджетов.
@@ -126,7 +126,7 @@ class SberHomeDebugView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
+    return [panelBase, css`
       :host { display: block; padding: 16px; }
       .top-selector {
         display: flex;
@@ -134,48 +134,12 @@ class SberHomeDebugView extends Localized(LitElement) {
         gap: 12px;
         margin-bottom: 16px;
       }
-      select, textarea {
-        font-family: var(--code-font-family, ui-monospace, SFMono-Regular, monospace);
-        background: var(--card-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        border-radius: 6px;
-        padding: 8px 12px;
-        font-size: 13px;
-        box-sizing: border-box;
-      }
-      select.device {
-        flex: 1;
-        min-width: 280px;
-      }
+      select.device { flex: 1; min-width: 0; }
       textarea {
-        width: 100%;
-        min-height: 180px;
-        resize: vertical;
-        white-space: pre;
+        font: 13px/1.5 var(--code-font-family, monospace);
+        width: 100%; min-height: 180px; resize: vertical; white-space: pre;
       }
-      nav {
-        display: flex;
-        border-bottom: 1px solid var(--divider-color);
-        margin-bottom: 16px;
-      }
-      nav .tab {
-        padding: 10px 16px;
-        cursor: pointer;
-        border-bottom: 3px solid transparent;
-        font-size: 13px;
-        text-transform: uppercase;
-        font-weight: 500;
-        opacity: 0.7;
-      }
-      nav .tab.active {
-        border-color: var(--primary-color);
-        opacity: 1;
-      }
-      nav .tab:focus-visible {
-        outline: 2px solid var(--primary-color);
-        outline-offset: -2px;
-      }
+      .sh-tabs { margin-bottom: 16px; }
       .section { margin-top: 12px; }
       .section-header {
         display: flex;
@@ -188,31 +152,7 @@ class SberHomeDebugView extends Localized(LitElement) {
         font-size: 14px;
         font-weight: 600;
       }
-      button {
-        padding: 6px 12px;
-        border-radius: 6px;
-        border: 1px solid var(--divider-color);
-        background: var(--card-background-color);
-        color: var(--primary-text-color);
-        cursor: pointer;
-        font-size: 12px;
-      }
-      button:hover:not([disabled]) {
-        background: var(--secondary-background-color);
-      }
-      button.send-btn {
-        background: var(--primary-color);
-        color: var(--text-primary-color, white);
-        border-color: var(--primary-color);
-        padding: 10px 24px;
-        font-size: 14px;
-        font-weight: 600;
-        margin-top: 12px;
-      }
-      button[disabled] {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
+      .send-btn { margin-top: 12px; }
       .hint {
         font-size: 12px;
         color: var(--secondary-text-color);
@@ -242,7 +182,7 @@ class SberHomeDebugView extends Localized(LitElement) {
         z-index: 20;
         font-size: 13px;
       }
-    `, mobileBase];
+    `];
   }
 
   _renderPayload() {
@@ -288,14 +228,14 @@ class SberHomeDebugView extends Localized(LitElement) {
         .value=${this._formAttrs}
         @attributes-change=${this._onFormAttrs}
       ></sberhome-attr-form>
-      <textarea
+      <textarea class="sh-field"
         .value=${this._payload}
         @input=${(e) => (this._payload = e.target.value)}
         aria-label=${this.t("debug.payload_editor_label")}
         spellcheck="false"
       ></textarea>
       <button
-        class="send-btn"
+        class="sh-action primary send-btn"
         @click=${this._send}
         ?disabled=${this._sending}
       >
@@ -322,7 +262,7 @@ class SberHomeDebugView extends Localized(LitElement) {
     );
     return html`
       <div class="top-selector">
-        <select class="device" aria-label=${this.t("debug.device_label")} @change=${this._onSelect}>
+        <select class="sh-field device" aria-label=${this.t("debug.device_label")} @change=${this._onSelect}>
           <option value="" ?selected=${!this._selectedId}>${this.t("common.device_select_option")}</option>
           ${sorted.map(
             (d) => html`
@@ -334,27 +274,12 @@ class SberHomeDebugView extends Localized(LitElement) {
         </select>
       </div>
 
-      <nav role="tablist" aria-label=${this.t("debug.tabs_label")}>
-        ${SUBTABS.map(([id, key]) => html`
-          <div
-            class="tab ${this._subtab === id ? "active" : ""}"
-            role="tab"
-            tabindex="0"
-            aria-selected=${this._subtab === id ? "true" : "false"}
-            @click=${() => (this._subtab = id)}
-            @keydown=${(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                this._subtab = id;
-              }
-            }}
-          >
-            ${this.t(key)}
-          </div>
-        `)}
-      </nav>
-
-      ${this._subtab === "payload" ? this._renderPayload() : this._renderSend()}
+      ${tabList({ id: "debug", label: this.t("debug.tabs_label"), active: this._subtab,
+        tabs: SUBTABS.map(([id, key]) => ({ id, label: this.t(key) })),
+        select: (id) => { this._subtab = id; } })}
+      <div id="debug" role="tabpanel" aria-labelledby=${"debug-" + this._subtab}>
+        ${this._subtab === "payload" ? this._renderPayload() : this._renderSend()}
+      </div>
       ${this._toast ? html`<div class="toast">${this._toast}</div>` : ""}
     `;
   }

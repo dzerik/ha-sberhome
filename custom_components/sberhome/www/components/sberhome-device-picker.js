@@ -6,6 +6,7 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
+import { listStyles, panelBase, searchField } from "../panel-ui.js";
 
 const { Localized, speakerLabel } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
@@ -111,29 +112,10 @@ class SberHomeDevicePicker extends Localized(LitElement) {
   }
 
   static get styles() {
-    return css`
-      :host { display: block; padding: 16px; }
-      .toolbar {
-        display: flex; gap: 12px; align-items: center;
-        margin-bottom: 16px; flex-wrap: wrap;
-      }
-      input[type="search"] {
-        flex: 1; min-width: 200px; padding: 8px 12px;
-        border-radius: 6px; border: 1px solid var(--divider-color);
-        background: var(--card-background-color); color: var(--primary-text-color);
-      }
-      select {
-        padding: 8px 12px; border-radius: 6px;
-        border: 1px solid var(--divider-color);
-        background: var(--card-background-color); color: var(--primary-text-color);
-      }
-      button {
-        padding: 8px 16px; border-radius: 6px;
-        border: 1px solid var(--divider-color);
-        background: var(--card-background-color); color: var(--primary-text-color);
-        cursor: pointer;
-      }
-      button:hover { background: var(--secondary-background-color); }
+    return [panelBase, listStyles, css`
+      :host { padding: 22px 20px; }
+      .toolbar { flex-wrap: wrap; }
+      select { max-width: 100%; }
       table {
         width: 100%; border-collapse: collapse;
         background: var(--card-background-color);
@@ -167,8 +149,7 @@ class SberHomeDevicePicker extends Localized(LitElement) {
         color: var(--primary-text-color);
         border: 1px solid var(--divider-color, #ccc);
       }
-      .empty { text-align: center; padding: 48px; color: var(--secondary-text-color); }
-      .counter { font-size: 13px; color: var(--secondary-text-color); }
+      .counter { font-size: 13px; color: var(--sh-muted); }
       tr.row-clickable { cursor: pointer; }
       tr.disabled-row td:not(.icon-cell) { opacity: 0.5; }
       td.icon-cell {
@@ -214,21 +195,9 @@ class SberHomeDevicePicker extends Localized(LitElement) {
 
       /* ── Mobile (≤768px): table → cards ── */
       @media (max-width: 768px) {
-        :host { padding: 8px; }
-        .toolbar {
-          gap: 8px;
-          margin-bottom: 12px;
-        }
-        input[type="search"] {
-          flex: 1 1 100%;
-        }
-        select {
-          flex: 1 1 auto;
-        }
-        .counter {
-          flex: 1 1 100%;
-          font-size: 12px;
-        }
+        :host { padding: 14px 12px; }
+        .sh-search { flex-basis: 100%; }
+        select { flex: 1; }
         table, thead, tbody, tr, td {
           display: block;
         }
@@ -327,7 +296,7 @@ class SberHomeDevicePicker extends Localized(LitElement) {
           padding: 2px 6px;
         }
       }
-    `;
+    `];
   }
 
   _renderDeviceIcon(d) {
@@ -367,21 +336,17 @@ class SberHomeDevicePicker extends Localized(LitElement) {
     const categories = this._uniqueCategories();
     return html`
       <div class="toolbar">
-        <input
-          type="search"
-          placeholder="Поиск по имени, категории, комнате..."
-          .value=${this._filter}
-          @input=${(e) => (this._filter = e.target.value)}
-        />
-        <select @change=${(e) => (this._categoryFilter = e.target.value)} .value=${this._categoryFilter}>
-          <option value="">Все категории</option>
+        ${searchField(this.t("picker.search"), this._filter, value => { this._filter = value; }, list.length, this.devices.length)}
+        <select class="sh-field" aria-label=${this.t("picker.categories")}
+          @change=${(e) => (this._categoryFilter = e.target.value)} .value=${this._categoryFilter}>
+          <option value="">${this.t("picker.categories")}</option>
           ${categories.map((c) => html`<option value=${c}>${this._categoryName(c)}</option>`)}
         </select>
-        <span class="counter">${enabledCount} / ${list.length} подключено</span>
+        <span class="counter">${this.t("picker.enabled", { n: enabledCount })}</span>
       </div>
 
       ${list.length === 0
-        ? html`<div class="empty">Устройства не найдены.</div>`
+        ? html`<div class="empty">${this.t("picker.empty")}</div>`
         : html`
             <table>
               <thead>

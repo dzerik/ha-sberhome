@@ -281,7 +281,7 @@ def test_cut_json_has_a_copy_button_in_front(name: str, shown: str) -> None:
     cut = src.index(shown)
     button = src.rfind("<sberhome-copy-button", 0, cut)
     assert button != -1 and src.count("\n", button, cut) <= 1, name
-    assert 'import "./sberhome-copy-button.js";' in src
+    assert "import(`./sberhome-copy-button.js${" in src
 
 
 def test_report_copy_opens_the_report() -> None:
@@ -389,6 +389,7 @@ def test_debug_tab_shows_send_raw_command_error_in_user_language(tmp_path: Path)
         (tmp_path / "i18n" / name).write_text(
             (WWW / "i18n" / name).read_text(encoding="utf-8"), encoding="utf-8"
         )
+    shutil.copyfile(WWW / "panel-ui.js", tmp_path / "panel-ui.js")
     view = "components/sberhome-debug-view.js"
     (tmp_path / view).write_text((WWW / view).read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "lit-base.js").write_text(
@@ -564,6 +565,7 @@ def _prepare_intent_modal(tmp_path: Path) -> None:
         WWW / "components/sberhome-condition-editor.js",
         tmp_path / "components/sberhome-condition-editor.js",
     )
+    shutil.copyfile(WWW / "panel-ui.js", tmp_path / "panel-ui.js")
     shutil.copyfile(WWW / "schedules.js", tmp_path / "schedules.js")
     view_path = "components/sberhome-intent-modal.js"
     shutil.copyfile(WWW / view_path, tmp_path / view_path)

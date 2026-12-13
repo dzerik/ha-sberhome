@@ -6,7 +6,7 @@
  * Состояние выбора (`selected_home_id`) хранится в localStorage.
  *
  * Properties:
- *   - homes:           Array<{id, name, room_count, device_count, is_default}>
+ *   - homes:           Array<{id, name, room_count, device_count, is_default, at_home_entity_id}>
  *   - selectedHomeId:  string | null   (null = «Все дома»)
  *
  * Events:
@@ -14,10 +14,12 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
+import { panelBase } from "../panel-ui.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
 
 export const HOME_SWITCHER_STORAGE_KEY = "sberhome.selected_home_id";
 
-export class SberHomeHomeSwitcher extends LitElement {
+export class SberHomeHomeSwitcher extends Localized(LitElement) {
   static get properties() {
     return {
       homes: { type: Array },
@@ -44,29 +46,12 @@ export class SberHomeHomeSwitcher extends LitElement {
   }
 
   static get styles() {
-    return css`
-      :host {
-        display: inline-flex;
-        align-items: center;
-      }
-      /* Единый стиль с category-dropdown в device-picker (toolbar).
-         Геометрия, border-radius, font-size, padding идентичны. */
-      select {
-        padding: 8px 12px;
-        border-radius: 6px;
-        border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.3));
-        background: var(--card-background-color, rgba(255, 255, 255, 0.15));
-        color: var(--primary-text-color, inherit);
-        font-size: 13px;
-        cursor: pointer;
-        outline: none;
-        max-width: 220px;
-      }
-      select option {
-        color: var(--primary-text-color, #000);
-        background: var(--card-background-color, #fff);
-      }
-    `;
+    return [panelBase, css`
+      :host { display: inline-flex; min-width: 0; max-width: 220px; }
+      select { max-width: 100%; text-overflow: ellipsis; }
+      @media (max-width: 650px) { :host { max-width: min(46vw, 190px); } }
+      @media (max-width: 360px) { select { padding-inline: 7px; } }
+    `];
   }
 
   render() {
@@ -76,18 +61,18 @@ export class SberHomeHomeSwitcher extends LitElement {
     const value = this.selectedHomeId || "__all__";
     const totalDevices = this.homes.reduce((s, h) => s + (h.device_count || 0), 0);
     return html`
-      <select
+      <select class="sh-field"
         @change=${this._onChange}
         .value=${value}
-        title="Фильтр устройств и комнат по дому"
+        aria-label=${this.t("automation.homeFilter")}
       >
         <option value="__all__" ?selected=${value === "__all__"}>
-          Все дома (${totalDevices})
+          ${this.t("automation.all")} (${totalDevices})
         </option>
         ${this.homes.map(
           (h) => html`
             <option value=${h.id} ?selected=${value === h.id}>
-              ${h.name || "Дом"} (${h.device_count || 0})
+              ${h.name || this.t("automation.home")} (${h.device_count || 0})
             </option>
           `
         )}

@@ -14,8 +14,9 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
-import { Localized } from "../i18n/index.js";
-import "./sberhome-json-block.js";
+import { monitorStyles, panelBase } from "../panel-ui.js";
+const { Localized } = await import(`../i18n/index.js${new URL(import.meta.url).search}`);
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 /** Вердикты, для которых есть перевод ``diagnose.verdict.*``. */
 const VERDICTS = new Set(["ok", "warning", "broken"]);
@@ -101,7 +102,7 @@ class SberHomeDiagnoseView extends Localized(LitElement) {
         </div>
         <div class="hint">${this.t("diagnose.hint")}</div>
         <div class="form-row">
-          <input
+          <input class="sh-field"
             type="text"
             list="diagnose-devices"
             autocomplete="off"
@@ -115,7 +116,7 @@ class SberHomeDiagnoseView extends Localized(LitElement) {
           <datalist id="diagnose-devices">
             ${(this._devices || []).map((d) => html`<option value=${d.device_id}>${d.name}</option>`)}
           </datalist>
-          <button class="btn-primary"
+          <button class="sh-action primary"
             ?disabled=${this._loading}
             @click=${this._run}>
             ${this._loading ? this.t("diagnose.running") : this.t("diagnose.run")}
@@ -131,7 +132,7 @@ class SberHomeDiagnoseView extends Localized(LitElement) {
     const verdict = r.verdict;
     return html`
       <div class="report-actions">
-        <button class="btn-secondary" @click=${this._copyReport}>${this.t("diagnose.copy_report")}</button>
+        <button class="sh-action" @click=${this._copyReport}>${this.t("diagnose.copy_report")}</button>
       </div>
       <div class="verdict verdict-${verdict}">
         <span class="badge badge-${verdict}">${VERDICTS.has(verdict) ? this.t(`diagnose.verdict.${verdict}`) : verdict}</span>
@@ -162,60 +163,16 @@ class SberHomeDiagnoseView extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
+    return [mobileBase, panelBase, monitorStyles, css`
       .report-actions { margin: 4px 0 8px; }
-      :host { display: block; }
-      .section {
-        background: var(--card-background-color, #fff);
-        border-radius: var(--ha-card-border-radius, 12px);
-        box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.1));
-        padding: 16px;
-        margin-bottom: 16px;
-      }
-      .header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 4px;
-      }
-      h2 { margin: 0; font-size: 1.1em; font-weight: 500; color: var(--primary-text-color); }
-      .hint {
-        color: var(--secondary-text-color);
-        font-size: 0.8em;
-        margin-bottom: 10px;
-      }
+
       .form-row {
-        display: flex;
+        display: flex; flex-wrap: wrap;
         gap: 8px;
         align-items: center;
         margin-bottom: 12px;
       }
-      input {
-        flex: 1;
-        padding: 6px 10px;
-        border: 1px solid var(--divider-color);
-        border-radius: 4px;
-        background: var(--primary-background-color);
-        color: var(--primary-text-color);
-        font-family: monospace;
-      }
-      .btn-primary {
-        background: var(--primary-color, #03a9f4);
-        color: white;
-        border: none;
-        border-radius: 4px;
-        padding: 6px 14px;
-        cursor: pointer;
-      }
-      .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-      .btn-secondary {
-        background: var(--secondary-background-color);
-        color: var(--primary-text-color);
-        border: 1px solid var(--divider-color);
-        border-radius: 4px;
-        padding: 6px 12px;
-        cursor: pointer;
-      }
+      input { flex: 1 1 200px; }
       .error { color: var(--error-color, #f44336); margin-bottom: 8px; font-size: 0.9em; }
       .verdict {
         display: flex;
@@ -288,7 +245,7 @@ class SberHomeDiagnoseView extends Localized(LitElement) {
       .caret { display: inline-block; transition: transform 0.15s; margin-right: 4px; }
       .caret.open { transform: rotate(90deg); }
       .raw { margin-top: 6px; }
-    `, mobileBase];
+    `];
   }
 }
 

@@ -8,6 +8,7 @@
 
 import { LitElement, html, css } from "../lit-base.js";
 import { mobileBase } from "../mobile-css.js";
+import { icon, panelBase } from "../panel-ui.js";
 
 // Модуль формы «команда устройству» (визард действия) — грузим с тем же
 // cache-buster `?v=`, что у самого редактора, чтобы бампы версии
@@ -328,7 +329,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
 
   _validate() {
     if (!(this._draft.name || "").trim()) {
-      return "Имя intent'а не может быть пустым";
+      return this.t("scenario.required");
     }
     // Sber не распознаёт латиницу в названии сценария (имя используется как
     // голосовой триггер «Запусти …»). Проверено вживую.
@@ -361,7 +362,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
     }
     const actions = this._draft.actions || [];
     if (!actions.length) {
-      return "Добавь хотя бы одно действие";
+      return this.t("scenario.actionRequired");
     }
     // Issue #33: Sber API больше не принимает scenario с tasks=[].
     // ha_event_only encode'ится как пустой tasks[] → HTTP 400 "no tasks given".
@@ -371,11 +372,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
       (a) => !a.unknown && a.type !== "ha_event_only",
     );
     if (!hasRealAction) {
-      return (
-        "Sber API больше не принимает intent без действий. " +
-        "Добавь TTS-фразу, команду устройству или push-уведомление " +
-        "(можно вместе с «Только HA event»)."
-      );
+      return this.t("scenario.actionRequired");
     }
     for (const action of actions) {
       if (action.unknown) continue;
@@ -415,29 +412,26 @@ class SberHomeIntentModal extends Localized(LitElement) {
       const home = this.homes.find((h) => h.id === value);
       return html`
         <div class="field">
-          <label>Дом</label>
-          <input type="text" disabled .value=${home?.name || value || "—"} />
+          <label for="scenario-home">${this.t("automation.home")}</label>
+          <input id="scenario-home" type="text" disabled .value=${home?.name || value || "—"} />
           <div class="help">
-            Перенести сценарий между домами через UI нельзя — удали и создай в нужном доме.
+            ${this.t("scenario.fixedHome")}
           </div>
         </div>
       `;
     }
     return html`
       <div class="field">
-        <label>Дом</label>
-        <select @change=${this._onHomeChange} .value=${value}>
+        <label for="scenario-home">${this.t("automation.home")}</label>
+        <select id="scenario-home" @change=${this._onHomeChange} .value=${value}>
           ${this.homes.map(
             (h) => html`
               <option value=${h.id} ?selected=${h.id === value}>
-                ${h.name}${h.is_default ? " (по умолчанию)" : ""}
+                ${h.name}
               </option>
             `
           )}
         </select>
-        <div class="help">
-          В каком Sber-доме создать сценарий. Default — твой основной дом.
-        </div>
       </div>
     `;
   }
@@ -474,7 +468,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
   }
 
   static get styles() {
-    return [css`
+    return [mobileBase, panelBase, css`
       :host {
         position: fixed;
         inset: 0;
@@ -524,16 +518,12 @@ class SberHomeIntentModal extends Localized(LitElement) {
         font-size: 12px; color: var(--secondary-text-color);
         margin-top: 4px;
       }
-      input[type="text"], input[type="search"], input[type="number"],
-      textarea, select {
-        width: 100%; box-sizing: border-box;
-        padding: 8px 10px;
-        border-radius: 6px;
-        border: 1px solid var(--divider-color);
-        background: var(--primary-background-color);
-        color: var(--primary-text-color);
-        font-size: 14px;
-        font-family: inherit;
+      input[type="text"], input[type="search"], input[type="number"], textarea, select {
+        width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px;
+        border-radius: 8px; border: 1px solid var(--sh-line); background: var(--sh-surface);
+      }
+      @media (max-width: 720px) {
+        input[type="text"], input[type="search"], input[type="number"], select { min-height: 44px; }
       }
       textarea { min-height: 80px; resize: vertical; }
       .phrases-input {
@@ -571,17 +561,9 @@ class SberHomeIntentModal extends Localized(LitElement) {
         margin-bottom: 12px;
       }
       .action-card-header select { flex: 1; }
-      .add-btn {
-        background: transparent;
-        border: 1px dashed var(--divider-color);
-        color: var(--primary-text-color);
-        padding: 8px 12px; border-radius: 6px; cursor: pointer;
-        width: 100%; font-size: 13px;
-      }
-      .add-btn:hover { background: var(--primary-background-color); }
-      /* Триггеры: кнопки добавления, дни, оператор */
-      .trig-add { display: flex; gap: 8px; }
-      .trig-add .add-btn { flex: 1; }
+      .add-btn { width: 100%; color: var(--sh-accent); font-size: 13px; }
+      .trig-add { display: flex; gap: 8px; flex-wrap: wrap; }
+      .trig-add .add-btn { flex: 1 1 140px; }
       .trig-days { display: flex; gap: 6px; flex-wrap: wrap; }
       .trig-day {
         display: inline-flex; align-items: center; gap: 4px;
@@ -591,7 +573,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
       .trig-day.on { border-color: var(--primary-color); color: var(--primary-color); }
       .trig-day input { margin: 0; }
       .trig-day-presets { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-      .trig-day-presets .btn { padding: 4px 10px; font-size: 12px; }
+      .trig-day-presets .sh-action { padding: 4px 10px; font-size: 12px; }
       .trig-op-row { margin-bottom: 8px; }
       .trig-op-row select { width: 100%; }
       /* Дайджест-строки действий */
@@ -648,18 +630,14 @@ class SberHomeIntentModal extends Localized(LitElement) {
         border-top: 1px solid var(--divider-color);
         padding-top: 16px;
       }
-      .btn {
-        padding: 10px 18px; border-radius: 6px; cursor: pointer;
-        font-size: 14px; font-weight: 500;
-        border: 1px solid var(--divider-color);
-        background: var(--primary-background-color);
-        color: var(--primary-text-color);
+      input[type="checkbox"] { accent-color: var(--sh-accent); width: 17px; height: 17px; }
+      @media (max-width: 720px) {
+        .modal { width: calc(100% - 16px); max-height: 96dvh; padding: 14px; }
+        .trig-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .trig-add .add-btn:last-child { grid-column: 1 / -1; }
+        .trig-add .add-btn { padding-inline: 5px; }
+        .footer { flex-wrap: wrap; }
       }
-      .btn.primary {
-        background: var(--primary-color);
-        color: #fff; border-color: var(--primary-color);
-      }
-      .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
       .error {
         background: var(--error-color); color: #fff;
         padding: 8px 12px; border-radius: 6px; margin-bottom: 12px;
@@ -783,7 +761,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
         background: var(--secondary-background-color);
         color: var(--primary-text-color);
       }
-    `, mobileBase];
+    `];
   }
 
   render() {
@@ -792,33 +770,26 @@ class SberHomeIntentModal extends Localized(LitElement) {
 
     return html`
       <div class="backdrop" @click=${this._onBackdropClick}></div>
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="scenario-title">
         <div class="header">
-          <h2>
-            ${this.isNew
-              ? "Новый voice intent"
-              : `Редактирование: ${this._draft.name || "(без имени)"}`}
-          </h2>
-          <button class="close-btn" @click=${this._close}>×</button>
+          <h2 id="scenario-title">${this.t(this.isNew ? "automation.new" : "scenario.edit")}</h2>
+          <button class="sh-icon close-btn" aria-label=${this.t("scenario.close")} @click=${this._close}>×</button>
         </div>
 
         ${readOnly
           ? html`
               <div class="read-only-note">
-                Sber-managed scenario — содержит actions с типами вне
-                нашего registry. Имя и фразы можно менять, actions
-                сохранятся как есть (read-only).
+                ${this.t("scenario.locked")}
               </div>
             `
           : ""}
-        ${this._error ? html`<div class="error">${this._error}</div>` : ""}
 
         <!-- Имя -->
         <div class="field">
-          <label>Имя intent'а</label>
+          <label for="scenario-name">${this.t("scenario.name")}</label>
           <input
             type="text"
-            placeholder="Например: Утренний кофе"
+            id="scenario-name" placeholder=${this.t("scenario.example")}
             .value=${this._draft.name || ""}
             @input=${this._onNameChange}
           />
@@ -828,16 +799,16 @@ class SberHomeIntentModal extends Localized(LitElement) {
 
         <!-- Phrases -->
         <div class="field">
-          <label>Голосовые фразы</label>
+          <label for="scenario-phrase">${this.t("scenario.phrases")}</label>
           <div class="phrases-input">
             <input
               type="text"
-              placeholder="Добавь фразу и Enter"
+              id="scenario-phrase" placeholder=${this.t("scenario.phraseTip")}
               .value=${this._phraseInput}
               @input=${(e) => (this._phraseInput = e.target.value)}
               @keydown=${this._onPhraseInputKeyDown}
             />
-            <button class="btn" @click=${this._onAddPhrase}>+</button>
+            <button class="sh-action" aria-label=${this.t("scenario.addPhrase")} @click=${this._onAddPhrase}>${icon("plus")}</button>
           </div>
           ${(this._draft.phrases || []).length
             ? html`
@@ -854,13 +825,8 @@ class SberHomeIntentModal extends Localized(LitElement) {
                   )}
                 </div>
               `
-            : html`<div class="help">Произнесённые в колонку — будут триггерить intent.</div>`}
-          <div class="help">
-            ⚠ Не используйте зарезервированные слова ассистента («Новости»,
-            «Погода», «Время», «Музыка», «Таймер»…) — их перехватывает встроенный
-            навык, сценарий не сработает. Добавляйте отличительные фразы, лучше
-            несколько вариантов.
-          </div>
+            : ""}
+          <div class="help">${this.t("scenario.hint")}</div>
         </div>
 
         <!-- Триггеры: расписание / условие по устройству (ИЛИ) -->
@@ -868,25 +834,25 @@ class SberHomeIntentModal extends Localized(LitElement) {
           ? this._renderTriggerDigestsReadOnly()
           : html`
               <div class="field">
-                <label>Триггеры по расписанию / устройству</label>
+                <label>${this.t("scenario.when")}</label>
                 <div class="actions-section">
                   ${this._triggers().map((t, idx) =>
                     this._renderTriggerDigest(t, idx, readOnly),
                   )}
                   <div class="trig-add">
-                    <button class="add-btn" @click=${() => this._addTrigger("time")}>
-                      + по расписанию ⏰
+                    <button class="sh-action add-btn" @click=${() => this._addTrigger("time")}>
+                      ${icon("plus")}${this.t("scenario.time")}
                     </button>
-                    <button class="add-btn" @click=${() => this._addTrigger("device")}>
-                      + по устройству 📟
+                    <button class="sh-action add-btn" @click=${() => this._addTrigger("device")}>
+                      ${icon("plus")}${this.t("scenario.device")}
                     </button>
-                    <button class="add-btn" @click=${() => this._addTrigger("group")}>
-                      + ${this.t("conditions.group")}
+                    <button class="sh-action add-btn" @click=${() => this._addTrigger("group")}>
+                      ${icon("plus")}${this.t("conditions.group")}
                     </button>
                   </div>
                 </div>
                 <div class="help">
-                  Сработает по ЛЮБОМу триггеру (фраза, расписание или условие).
+                  ${this.t("scenario.any")}
                 </div>
               </div>
             `}
@@ -899,34 +865,35 @@ class SberHomeIntentModal extends Localized(LitElement) {
             .checked=${this._draft.enabled !== false}
             @change=${this._onEnabledToggle}
           />
-          <label for="enabled" style="margin: 0;">Активен в Sber</label>
+          <label for="enabled" style="margin: 0;">${this.t("scenario.active")}</label>
         </div>
 
         <!-- Actions — дайджест-строки, редактирование в визарде -->
         <div class="field">
-          <label>Действия</label>
+          <label>${this.t("scenario.actions")}</label>
           <div class="actions-section">
             ${(this._draft.actions || []).map((action, idx) =>
               this._renderActionDigest(action, idx, readOnly)
             )}
             ${!readOnly
               ? html`
-                  <button class="add-btn" @click=${this._onAddAction}>
-                    + добавить действие
+                  <button class="sh-action add-btn" @click=${this._onAddAction}>
+                    ${icon("plus")}${this.t("scenario.addAction")}
                   </button>
                 `
               : ""}
           </div>
         </div>
 
+        ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : ""}
         <div class="footer">
-          <button class="btn" @click=${this._close}>Отмена</button>
+          <button class="sh-action" @click=${this._close}>${this.t("common.cancel")}</button>
           <button
-            class="btn primary"
+            class="sh-action primary"
             @click=${this._onSave}
             ?disabled=${this._saving}
           >
-            ${this._saving ? "Сохранение…" : this.isNew ? "Создать" : "Сохранить"}
+            ${this.t(this._saving ? "scenario.saving" : this.isNew ? "scenario.create" : "settings.save")}
           </button>
         </div>
 
@@ -949,7 +916,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
       const attr = t.data?.attribute || {};
       const op = OPERATOR_LABELS[t.data?.operator] || t.data?.operator || "=";
       const val = attrValueText(attr);
-      return `📟 ${attr.key || "устройство"} ${op} ${val}`;
+      return `${attr.key || this.t("scenario.device")} ${op} ${val}`;
     }
     if (t.type === "group") return this.t("conditions.summary", {
       relation: this.t(`conditions.${(t.data?.relation || "AND").toLowerCase()}`),
@@ -975,7 +942,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
     return html`
       <div class="digest-row" @click=${() => (this._editingTriggerIdx = idx)}>
         <span class="digest-summary">${this._triggerDigest(t)}</span>
-        <span class="digest-edit">✎</span>
+        <span class="digest-edit">${icon("edit")}</span>
         ${!readOnly
           ? html`<button
               class="digest-del"
@@ -995,7 +962,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
     if (!trigs.length) return "";
     return html`
       <div class="field">
-        <label>Триггеры по расписанию / устройству</label>
+        <label>${this.t("scenario.when")}</label>
         <div class="actions-section">
           ${trigs.map(
             (t) => html`<div class="digest-row unknown">
@@ -1016,7 +983,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
         <div class="wizard" @click=${(e) => e.stopPropagation()}>
           <div class="wizard-header">
             <strong>${t.type === "time" ? this.t("schedules.title") : t.type === "device" ? "Триггер по устройству" : this.t("conditions.title")}</strong>
-            <button class="btn wizard-x" @click=${() => (this._editingTriggerIdx = null)}>×</button>
+            <button class="sh-icon wizard-x" @click=${() => (this._editingTriggerIdx = null)}>×</button>
           </div>
           <div class="wizard-body">
             ${t.type === "time"
@@ -1028,7 +995,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
                 </sberhome-condition-editor>`}
           </div>
           <div class="wizard-footer">
-            <button class="btn primary" @click=${() => (this._editingTriggerIdx = null)}>Готово</button>
+            <button class="sh-action primary" @click=${() => (this._editingTriggerIdx = null)}>Готово</button>
           </div>
         </div>
       </div>
@@ -1062,11 +1029,11 @@ class SberHomeIntentModal extends Localized(LitElement) {
           )}
         </div>
         <div class="trig-day-presets">
-          <button class="btn" ?disabled=${readOnly}
+          <button class="sh-action" ?disabled=${readOnly}
             @click=${() => this._onScheduleChange(idx, {days: DAY_ORDER.map((d) => d.key)})}>${this.t("schedules.daily")}</button>
-          <button class="btn" ?disabled=${readOnly}
+          <button class="sh-action" ?disabled=${readOnly}
             @click=${() => this._onScheduleChange(idx, {days: ["MO", "TU", "WE", "TH", "FR"]})}>${this.t("schedules.weekdays")}</button>
-          <button class="btn" ?disabled=${readOnly}
+          <button class="sh-action" ?disabled=${readOnly}
             @click=${() => this._onScheduleChange(idx, {days: ["SA", "SU"]})}>${this.t("schedules.weekend")}</button>
         </div>
       </div>
@@ -1128,23 +1095,16 @@ class SberHomeIntentModal extends Localized(LitElement) {
     const d = action.data || {};
     switch (action.type) {
       case "tts":
-        return `🗣 ${d.text ? `«${String(d.text).slice(0, 40)}»` : label}`;
-      case "device_command": {
-        const n = Array.isArray(d.attributes) ? d.attributes.length : 0;
-        return `💡 команда устройству${n ? ` — ${n} атр.` : ""}`;
-      }
-      case "trigger_notify":
-        return "🔔 уведомление";
       case "speaker_text":
-        return `💬 ${d.text ? `«${String(d.text).slice(0, 40)}»` : "команда ассистенту"}`;
+        return d.text ? `${label} · «${String(d.text).slice(0, 40)}»` : label;
+      case "device_command": {
+        const count = d.attributes?.length || 0;
+        return count ? `${label} (${count})` : label;
+      }
       case "regime_command":
         return this.t("intents.regime_summary", {n: d.commands?.length || 0});
       case "scenario_status":
-        return `🎬 сценарий → ${d.active ? "вкл" : "выкл"}`;
-      case "sms":
-        return "📩 SMS-уведомление";
-      case "ha_event_only":
-        return "⚙ только HA event";
+        return `${label} · ${this.t(d.active ? "common.on" : "common.off")}`;
       default:
         return label;
     }
@@ -1168,7 +1128,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
         ${action.data?.delay_seconds
           ? html`<span class="digest-delay">⏱ ${this._delayLabel(action.data.delay_seconds)}</span>`
           : ""}
-        <span class="digest-edit">✎</span>
+        <span class="digest-edit">${icon("edit")}</span>
         ${!readOnly && (this._draft.actions || []).length > 1
           ? html`<span class="digest-order">
               <button
@@ -1226,7 +1186,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
         <div class="wizard" @click=${(e) => e.stopPropagation()}>
           <div class="wizard-header">
             <strong>Действие</strong>
-            <button class="btn wizard-x" @click=${() => this._closeActionWizard()}>×</button>
+            <button class="sh-icon wizard-x" @click=${() => this._closeActionWizard()}>×</button>
           </div>
           <div class="wizard-body">
             ${this._renderAction(action, idx, readOnly)}
@@ -1250,7 +1210,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
                 </div>`}
           </div>
           <div class="wizard-footer">
-            <button class="btn primary" @click=${() => this._closeActionWizard()}>Готово</button>
+            <button class="sh-action primary" @click=${() => this._closeActionWizard()}>Готово</button>
           </div>
         </div>
       </div>
@@ -1291,7 +1251,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
           ${!parentReadOnly && this._draft.actions.length > 1
             ? html`
                 <button
-                  class="btn"
+                  class="sh-action"
                   style="padding: 4px 10px;"
                   @click=${() => this._onRemoveAction(idx)}
                   title="Удалить это действие"
@@ -1307,10 +1267,7 @@ class SberHomeIntentModal extends Localized(LitElement) {
         ${action.type === "ha_event_only"
           ? html`
               <div class="ha-event-only-hint">
-                ⚠ Sber API больше не принимает intent с одним лишь
-                «Только HA event» (<code>HTTP 400: no tasks given</code>,
-                issue #33). Чтобы сохранить, добавь рядом любое реальное
-                действие — TTS, команду устройству или push.
+                ${this.t("scenario.actionRequired")}
               </div>
             `
           : ""}
@@ -1365,12 +1322,12 @@ class SberHomeIntentModal extends Localized(LitElement) {
             <input type="text" .value=${command.text || ""} ?disabled=${readOnly}
               @input=${(e) => this._onRegimeCommandChange(actionIdx, i, "text", e.target.value)} />
           </div>
-          <button class="btn" ?disabled=${readOnly || commands.length <= 1}
+          <button class="sh-action" ?disabled=${readOnly || commands.length <= 1}
             @click=${() => this._onRemoveRegimeCommand(actionIdx, i)}>
             ${this.t("intents.regime_remove")}
           </button>
         </fieldset>`)}
-      <button class="btn" ?disabled=${readOnly || commands.length >= 3}
+      <button class="sh-action" ?disabled=${readOnly || commands.length >= 3}
         @click=${() => this._onAddRegimeCommand(actionIdx)}>
         ${this.t("intents.regime_add")}
       </button>

@@ -9,7 +9,8 @@
  */
 
 import { LitElement, html, css } from "../lit-base.js";
-import "./sberhome-json-block.js";
+import { panelBase, tabList } from "../panel-ui.js";
+await import(`./sberhome-json-block.js${new URL(import.meta.url).search}`);
 
 // Настройки колонки (таб «🔊 Звук») — грузим с тем же cache-buster `?v=`.
 const _v = new URL(import.meta.url).searchParams.get("v") || "";
@@ -596,7 +597,7 @@ class SberHomeDeviceModal extends Localized(LitElement) {
   }
 
   static get styles() {
-    return css`
+    return [panelBase, css`
       .backdrop {
         position: fixed;
         inset: 0;
@@ -673,24 +674,7 @@ class SberHomeDeviceModal extends Localized(LitElement) {
       header .close:hover {
         background: var(--primary-background-color);
       }
-      nav {
-        display: flex;
-        border-bottom: 1px solid var(--divider-color);
-        padding: 0 12px;
-      }
-      nav .tab {
-        padding: 12px 16px;
-        cursor: pointer;
-        border-bottom: 3px solid transparent;
-        font-size: 13px;
-        text-transform: uppercase;
-        font-weight: 500;
-        opacity: 0.7;
-      }
-      nav .tab.active {
-        border-color: var(--primary-color);
-        opacity: 1;
-      }
+      .sh-tabs { padding-inline: 20px; margin: 0; flex: none; }
       .body {
         padding: 20px;
         max-height: calc(100vh - 260px);
@@ -960,21 +944,7 @@ class SberHomeDeviceModal extends Localized(LitElement) {
         header .subtitle {
           font-size: 12px;
         }
-        nav {
-          padding: 0 6px;
-          overflow-x: auto;
-          -webkit-overflow-scrolling: touch;
-          scrollbar-width: none;
-        }
-        nav::-webkit-scrollbar {
-          display: none;
-        }
-        nav .tab {
-          padding: 10px 12px;
-          font-size: 12px;
-          white-space: nowrap;
-          flex-shrink: 0;
-        }
+        .sh-tabs { padding-inline: 14px; }
         .body {
           padding: 14px;
           max-height: calc(100vh - 200px);
@@ -1025,7 +995,7 @@ class SberHomeDeviceModal extends Localized(LitElement) {
           height: 88px;
         }
       }
-    `;
+    `];
   }
 
   render() {
@@ -1069,12 +1039,12 @@ class SberHomeDeviceModal extends Localized(LitElement) {
     const isSpeaker = category === "sber_speaker" ||
       (category === "sber_stereo_pair" && !!soundSerial);
     const tabs = [
-      ["connection", "Подключение"],
-      ...(isSpeaker ? [["speaker", "🔊 Звук"]] : []),
-      ["info", "Info"],
-      ["attrs", "Attributes"],
-      ["images", "Images"],
-      ["raw", "Raw JSON"],
+      { id: "connection", label: this.t("modal.tab_connection") },
+      ...(isSpeaker ? [{ id: "speaker", label: this.t("modal.tab_sound") }] : []),
+      { id: "info", label: this.t("modal.tab_info") },
+      { id: "attrs", label: this.t("modal.tab_attrs") },
+      { id: "images", label: this.t("modal.tab_images") },
+      { id: "raw", label: "JSON" },
     ];
 
     return html`
@@ -1101,20 +1071,10 @@ class SberHomeDeviceModal extends Localized(LitElement) {
             <button class="close" @click=${this._close} title="Закрыть">×</button>
           </header>
 
-          <nav>
-            ${tabs.map(
-              ([id, label]) => html`
-                <div
-                  class="tab ${this._tab === id ? "active" : ""}"
-                  @click=${() => (this._tab = id)}
-                >
-                  ${label}
-                </div>
-              `
-            )}
-          </nav>
+          ${tabList({ id: "device", label: raw.name?.name || this._detail.name, tabs,
+            active: this._tab, select: (id) => { this._tab = id; } })}
 
-          <div class="body">
+          <div class="body" id="device" role="tabpanel" aria-labelledby=${"device-" + this._tab}>
             ${this._tab === "connection" ? this._renderConnection(raw) : ""}
             ${this._tab === "speaker" && isSpeaker
               ? html`<sberhome-speaker-settings
