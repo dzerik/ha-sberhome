@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ssl
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from custom_components.sberhome.api import async_init_ssl
 
 from ..fake_cloud import device
 
@@ -24,7 +27,9 @@ from ..fake_cloud import device
         ("/img", 200, "image/png", 2097153, "image_unavailable"),
     ],
 )
-async def test_device_image(panel, setup_sberhome, fake_cloud, path, status, media, size, error):
+async def test_device_image(
+    hass, panel, setup_sberhome, fake_cloud, path, status, media, size, error
+):
     fake_cloud.devices = [device("lamp", images={"photo": path})]
     await setup_sberhome(options={"enabled_device_ids": []})
 
@@ -51,3 +56,7 @@ async def test_device_image(panel, setup_sberhome, fake_cloud, path, status, med
     else:
         assert str(session.get.call_args.args[0]).startswith("https://img.iot.sberdevices.ru/")
         assert session.get.call_args.kwargs["allow_redirects"] is False
+        # The image CDN uses the same CA chain as the Sber cloud API.
+        context = session.get.call_args.kwargs["ssl"]
+        assert context is await async_init_ssl(hass)
+        assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED

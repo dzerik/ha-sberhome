@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yarl import URL
 
+from ..api import async_init_ssl
 from ._common import get_coordinator
 
 _CDN = URL("https://img.iot.sberdevices.ru")
@@ -64,7 +65,11 @@ async def ws_device_image(
     session = async_get_clientsession(hass)
     try:
         async with session.get(
-            url, allow_redirects=False, timeout=ClientTimeout(total=8), auto_decompress=False
+            url,
+            ssl=await async_init_ssl(hass),
+            allow_redirects=False,
+            timeout=ClientTimeout(total=8),
+            auto_decompress=False,
         ) as response:
             if response.status != 200 or response.content_type not in _TYPES:
                 raise ValueError
