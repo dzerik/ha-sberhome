@@ -81,7 +81,7 @@ from .state_diffs import (
     ws_state_diffs,
     ws_subscribe_state_diffs,
 )
-from .status import ws_get_status
+from .status import ws_capabilities, ws_get_status
 from .ttc_surrogate import (
     ws_ensure_ttc_surrogate,
     ws_status_ttc_surrogate,
@@ -108,6 +108,7 @@ _COMMANDS = (
     ws_audio_status,
     ws_audio_configure,
     ws_audio_test,
+    ws_capabilities,
     ws_get_status,
     ws_get_devices,
     ws_device_detail,
@@ -218,6 +219,7 @@ __all__ = [
     "ws_force_refresh",
     "ws_get_devices",
     "ws_get_settings",
+    "ws_capabilities",
     "ws_get_status",
     "ws_inject_ws_message",
     "ws_list_listeners",

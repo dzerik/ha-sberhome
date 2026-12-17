@@ -76,7 +76,7 @@
       "unsupported_authenticator": "Sber requested an unsupported confirmation method. Close this dialog and choose Sber ID sign-in."
     },
     "create_entry": {
-      "default": "Authorization successful. **No devices were imported automatically** — open the SberHome panel in the sidebar (or go to [/sberhome](/sberhome)) and pick which devices you want in Home Assistant. Until then the integration is connected but exposes no entities."
+      "default": "Signed in. Open Settings → Devices & services → SberHome → Configure → Import devices. No entities will be created until you select devices."
     }
   },
   "options": {
@@ -84,8 +84,18 @@
       "init": {
         "title": "SberHome Settings",
         "menu_options": {
+          "devices": "Import devices",
           "settings": "Connection settings",
           "reset_auth": "Reset authorization and sign in again"
+        }
+      },
+      "devices": {
+        "title": "Import devices",
+        "data": {
+          "enabled_device_ids": "Sber devices"
+        },
+        "data_description": {
+          "enabled_device_ids": "Select devices to add to Home Assistant. Deselecting a device removes it and its entities from Home Assistant. Devices missing from this list keep their previous selection."
         }
       },
       "settings": {
@@ -111,7 +121,10 @@
       "missing_account": "The original account cannot be identified. Credentials have not been deleted; resetting this legacy entry could connect its devices to a different account."
     },
     "abort": {
-      "reauth_started": "Credentials cleared. Open the SberHome reauthentication notification to sign in again."
+      "reauth_started": "Credentials cleared. Open the SberHome reauthentication notification to sign in again.",
+      "devices_changed": "The device list or selection changed. Reopen the settings.",
+      "no_devices": "No supported devices. Refresh and try again.",
+      "not_loaded": "Wait for SberHome to load before importing devices."
     }
   },
   "services": {

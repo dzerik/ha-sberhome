@@ -132,3 +132,21 @@ async def test_panel_requires_admin() -> None:
         await _async_register_panel(hass)
 
     assert mock_register.call_args.kwargs["require_admin"] is True
+
+
+def test_capabilities_only_report_loaded_integration() -> None:
+    hass, _ = _make_hass()
+    cmd = "sberhome/capabilities"
+    handler = _registered_handlers(hass)[cmd]
+    conn = _make_connection(is_admin=True)
+    for loaded in (False, True, False):
+        hass.config_entries.async_loaded_entries.return_value = [MagicMock()] if loaded else []
+        handler(hass, conn, {"id": 2, "type": cmd})
+        conn.send_result.assert_called_with(
+            2,
+            {
+                "version": 1,
+                "ready": loaded,
+                "features": ["home", "diagnostics"] if loaded else [],
+            },
+        )

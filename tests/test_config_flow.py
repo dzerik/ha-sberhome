@@ -1405,6 +1405,7 @@ def test_every_form_field_is_described_in_every_language() -> None:
         ("config", "sms_phone"): {"phone"},
         ("config", "sms_otp"): {"otp", "resend"},
         ("config", "email_otp"): {"otp", "resend"},
+        ("options", "devices"): {CONF_ENABLED_DEVICE_IDS},
         ("options", "settings"): {
             CONF_SCAN_INTERVAL,
             CONF_DEVTOOLS_BUFFER_SIZE,

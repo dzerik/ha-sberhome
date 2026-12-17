@@ -76,7 +76,7 @@
       "unsupported_authenticator": "Sber qo‘llab-quvvatlanmaydigan tasdiqlash usulini so‘radi. Oynani yoping va Sber ID orqali kirishni tanlang."
     },
     "create_entry": {
-      "default": "Avtorizatsiya muvaffaqiyatli o'tdi. **Qurilmalar avtomatik import qilinmadi** — yon menyudan SberHome panelini oching (yoki [/sberhome](/sberhome) manziliga o'ting) va Home Assistant-ga kerakli qurilmalarni tanlang. Shu paytgacha integratsiya ulangan, lekin entitylar yaratmaydi."
+      "default": "Kirish muvaffaqiyatli amalga oshirildi. «Sozlamalar → Qurilmalar va xizmatlar → SberHome → Sozlash → Qurilmalarni import qilish» boʻlimini oching. Qurilmalar tanlanmaguncha obyektlar yaratilmaydi."
     }
   },
   "options": {
@@ -84,8 +84,18 @@
       "init": {
         "title": "SberHome sozlamalari",
         "menu_options": {
+          "devices": "Qurilmalarni import qilish",
           "settings": "Ulanish sozlamalari",
           "reset_auth": "Avtorizatsiyani tozalash va qayta kirish"
+        }
+      },
+      "devices": {
+        "title": "Qurilmalarni import qilish",
+        "data": {
+          "enabled_device_ids": "Sber qurilmalari"
+        },
+        "data_description": {
+          "enabled_device_ids": "Kerakli qurilmalarni tanlang. Belgini olib tashlasangiz, qurilma va uning obyektlari Home Assistant tizimidan olib tashlanadi. Roʻyxatda yoʻq qurilmalar tanlovi saqlanadi."
         }
       },
       "settings": {
@@ -111,7 +121,10 @@
       "missing_account": "Asl hisobni aniqlab bo‘lmadi. Avtorizatsiya ma’lumotlari o‘chirilmadi: ushbu eski yozuvni tozalash qurilmalarni boshqa hisobga bog‘lashi mumkin."
     },
     "abort": {
-      "reauth_started": "Avtorizatsiya ma’lumotlari tozalandi. Qayta kirish uchun SberHome bildirishnomasini oching."
+      "reauth_started": "Avtorizatsiya ma’lumotlari tozalandi. Qayta kirish uchun SberHome bildirishnomasini oching.",
+      "devices_changed": "Roʻyxat yoki tanlov oʻzgardi. Sozlamalarni qayta oching.",
+      "no_devices": "Mos qurilmalar yoʻq. Maʼlumotlarni yangilang va qayta urinib koʻring.",
+      "not_loaded": "SberHome yuklanishini kuting."
     }
   },
   "services": {

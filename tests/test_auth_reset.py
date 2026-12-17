@@ -46,7 +46,7 @@ def _credentials(method):
 async def _reset_form(hass, entry):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert set(result["menu_options"]) == {"settings", "reset_auth"}
+    assert set(result["menu_options"]) == {"devices", "settings", "reset_auth"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "reset_auth"}
     )

@@ -47,6 +47,21 @@ def _selection_health(coord) -> dict:
     }
 
 
+@websocket_api.websocket_command({vol.Required("type"): "sberhome/capabilities"})
+@callback
+def ws_capabilities(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Сообщить администратору доступные разделы SberHome без данных дома."""
+    ready = get_coordinator(hass) is not None
+    connection.send_result(
+        msg["id"],
+        {"version": 1, "ready": ready, "features": ["home", "diagnostics"] if ready else []},
+    )
+
+
 @websocket_api.websocket_command({vol.Required("type"): "sberhome/get_status"})
 @callback
 def ws_get_status(

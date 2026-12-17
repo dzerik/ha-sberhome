@@ -11,10 +11,16 @@ from urllib.parse import quote
 import httpx
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import AbortFlow, FlowResult
 from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 # ``OptionsFlowWithReload`` landed in HA 2025.12.  Older HA versions (still
 # shipped with some ``pytest-homeassistant-custom-component`` resolutions)
@@ -79,6 +85,8 @@ from .const import (
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
+from .identity import device_uid
+from .sbermap import resolve_device_category
 from .settings import SETTINGS_LIMITS
 
 _VIEWS_REGISTERED_KEY = f"{DOMAIN}_views_registered"
@@ -815,7 +823,67 @@ class SberHomeOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Offer settings and a separately confirmed authentication reset."""
-        return self.async_show_menu(step_id="init", menu_options=["settings", "reset_auth"])
+        return self.async_show_menu(
+            step_id="init", menu_options=["devices", "settings", "reset_auth"]
+        )
+
+    async def async_step_devices(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Выбрать доступные устройства для импорта в Home Assistant."""
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+
+        coordinator = entry.runtime_data
+        devices = coordinator.devices
+        cache = coordinator.state_cache
+        choices = {}
+        for key, device in devices.items():
+            if resolve_device_category(device) is None:
+                continue
+            path = (cache.device_home_name(key), cache.device_room(key), device.display_name)
+            label = " / ".join(part for part in path if part)
+            choices[key] = f"{label} ({key})" if label else key
+        if not choices:
+            return self.async_abort(reason="no_devices")
+
+        # Изменения из другой сессии, в том числе перепривязку облачного ID,
+        # не перезаписываем. Сохранение заменяет только видимые строки.
+        enabled = coordinator.enabled_device_ids
+        selected = set(devices) if enabled is None else enabled
+        snapshot = (
+            {key: device_uid(devices[key], key) for key in choices},
+            coordinator.enabled_device_uids,
+            selected,
+        )
+        if user_input is not None:
+            requested = set(user_input[CONF_ENABLED_DEVICE_IDS])
+            if self._devices_snapshot != snapshot or not requested <= choices.keys():
+                return self.async_abort(reason="devices_changed")
+            if requested != selected & choices.keys():
+                await coordinator.async_set_enabled_device_ids(
+                    sorted(requested | (selected - choices.keys()))
+                )
+            # Координатор сам сохраняет стабильные UID и дожидается reload.
+            return self.async_create_entry(data=dict(entry.options))
+
+        self._devices_snapshot = snapshot
+        selector = SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value=key, label=choices[key])
+                    for key in sorted(choices, key=lambda key: choices[key].casefold())
+                ],
+                multiple=True,
+                mode=SelectSelectorMode.LIST,
+            )
+        )
+        return self.async_show_form(
+            step_id="devices",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_ENABLED_DEVICE_IDS): selector}),
+                {CONF_ENABLED_DEVICE_IDS: sorted(selected & choices.keys())},
+            ),
+        )
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Manage connection settings while preserving device selections."""
