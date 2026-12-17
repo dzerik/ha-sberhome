@@ -14,13 +14,12 @@ Home Assistant мог их вызвать.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.exceptions import Unauthorized
 
 import custom_components.sberhome.websocket_api as ws_pkg
-from custom_components.sberhome import _async_register_panel
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.websocket_api import async_setup_websocket_api
 
@@ -113,25 +112,6 @@ class TestAdminGate:
             if not (conn.send_result.called or conn.send_error.called or len(scheduled) > before):
                 broken.append(f"{cmd}: обработчик не выполнился")
         assert not broken, broken
-
-
-@pytest.mark.asyncio
-async def test_panel_requires_admin() -> None:
-    hass = MagicMock()
-    hass.data = {}
-    hass.http.async_register_static_paths = AsyncMock()
-    integration = MagicMock()
-    integration.version = "5.38.1"
-
-    with (
-        patch(
-            "custom_components.sberhome.async_get_integration", AsyncMock(return_value=integration)
-        ),
-        patch("custom_components.sberhome.async_register_built_in_panel") as mock_register,
-    ):
-        await _async_register_panel(hass)
-
-    assert mock_register.call_args.kwargs["require_admin"] is True
 
 
 def test_capabilities_only_report_loaded_integration() -> None:

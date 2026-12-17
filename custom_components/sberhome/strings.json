@@ -134,7 +134,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         }
       }
     },
@@ -144,11 +144,11 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         },
         "device_id": {
           "name": "Device ID",
-          "description": "Sber device_id (see the Diagnostics tab of the SberHome panel). Latin letters, digits, - and _ only."
+          "description": "Sber device_id (see SberStack → Diagnostics → Home). Latin letters, digits, - and _ only."
         },
         "state": {
           "name": "Desired state",
@@ -162,7 +162,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         }
       }
     },
@@ -172,7 +172,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         },
         "message": {
           "name": "Message",
@@ -190,7 +190,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         },
         "message": {
           "name": "Message",
@@ -258,7 +258,7 @@
         },
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         }
       }
     }
@@ -274,11 +274,11 @@
     },
     "background_poll_disabled": {
       "title": "SberHome stopped some background updates",
-      "description": "These background updates were turned off after an error: {polls}. Device control still works, but scenarios, firmware or speaker data may be out of date. Press Refresh in the SberHome panel or reload the integration to turn them back on."
+      "description": "These background updates were turned off after an error: {polls}. Device control still works, but scenarios, firmware or speaker data may be out of date. Run the sberhome.refresh action or reload the integration to turn them back on."
     },
     "multiple_config_entries": {
-      "title": "Several SberHome entries: the panel manages only one",
-      "description": "SberHome supports one Sber account per Home Assistant, but there are {count} SberHome entries now. The SberHome panel works only with the \"{active}\" entry. The other entries ({others}) cannot be managed from the panel: you cannot pick their devices and they are not shown there. Entities they already have keep working until you delete those entries. Home Assistant does not remove extra entries by itself and no longer lets you add a new one. Delete the extra entries in Settings → Devices & services → SberHome. If you need a different account, delete all SberHome entries and add the integration again, signing in with that account."
+      "title": "Several SberHome entries",
+      "description": "SberHome supports one Sber account. Found {count} entries. WebSocket commands use \"{active}\". The other entries ({others}) are kept. Review the entries in Settings → Devices & services → SberHome."
     }
   },
   "entity": {

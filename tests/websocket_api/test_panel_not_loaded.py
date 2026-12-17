@@ -32,6 +32,7 @@ FIELDS: dict[str, dict[str, Any]] = {
     "audio/configure": {"serial": "speaker", "enabled": True},
     "audio/test": {"serial": "speaker"},
     "device_write_schema": {"device_id": "d"},
+    "device_image": {"device_id": "d", "field": "photo"},
     "device_detail": {"device_id": "d"},
     "refetch_device": {"device_id": "d"},
     "diagnose_device": {"device_id": "d"},
@@ -63,6 +64,7 @@ FIELDS: dict[str, dict[str, Any]] = {
 """Обязательные поля команд; остальные команды полей не требуют."""
 
 EMPTY_RESULTS: dict[str, dict[str, Any]] = {
+    "capabilities": {"version": 1, "ready": False, "features": []},
     "listeners/list": {"listeners": []},
     "tts_surrogate/status": {"homes": []},
     "ttc_surrogate/status": {"homes": []},

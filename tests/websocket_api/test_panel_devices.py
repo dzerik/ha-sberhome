@@ -201,7 +201,7 @@ async def test_device_list_reports_location_groups_icon_and_selection(
             reported=[{"key": "on_off", "type": "BOOL", "bool_value": True}],
         ),
         device("socket", image_set_type="dt_socket_sber", images={"list_on": "/list/socket.png"}),
-        device("mystery", image_set_type="totally_unknown_thing"),
+        device("mystery", image_set_type="totally_unknown_thing", images=["bad"]),
     ]
     await setup_sberhome(options=ENABLED)
 
@@ -218,14 +218,15 @@ async def test_device_list_reports_location_groups_icon_and_selection(
     assert lamp["room_name"] == "Кухня"
     assert lamp["home_name"] == "Дом"
     assert lamp["groups"] == [{"id": "grp-1", "name": "Вытяжки"}, {"id": "grp-2", "name": "grp-2"}]
-    assert lamp["icon_path"] == "/cards/lamp.png"
+    assert lamp["icon_field"] == "cards_3d_on"
     assert lamp["features"] == ["on_off"]
     assert lamp["connection_type"] == "ConnTypeZigbee"
     assert lamp["ha_area_id"] is not None
     assert by_id["socket"]["enabled"] is False
-    assert by_id["socket"]["icon_path"] == "/list/socket.png"
+    assert by_id["socket"]["icon_field"] == "list_on"
     assert by_id["socket"]["ha_area_id"] is None
     assert by_id["mystery"]["category"] is None
+    assert by_id["mystery"]["icon_field"] is None
 
 
 async def test_device_list_marks_devices_bridged_back_from_this_home_assistant(

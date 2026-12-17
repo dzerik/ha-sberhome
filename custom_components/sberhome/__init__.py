@@ -2,20 +2,13 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
-import pathlib
 import re
 from typing import Any, cast
 from uuid import uuid4
 
 import httpx
 import voluptuous as vol
-from homeassistant.components.frontend import (
-    async_register_built_in_panel,
-    async_remove_panel,
-)
-from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
@@ -26,7 +19,6 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
-from homeassistant.loader import async_get_integration
 
 from ._ha_token_store import (
     CONF_COMPANION_TOKENS,
@@ -219,9 +211,6 @@ VOICE_SEND_SCHEMA = vol.Schema(
         vol.Optional("tts_options"): dict,
     }
 )
-
-_PANEL_URL_PATH = "sberhome"
-_PANEL_STATIC_PATH = "/sberhome_panel"
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -480,13 +469,11 @@ async def _async_start_entry(
         ConfigEntryAuthFailed: Облако отвергло токены — HA запустит reauth.
         ConfigEntryNotReady: Облако недоступно — HA повторит настройку.
     """
-    # Panel + WS API не зависят от devices — регистрируем до refresh,
-    # чтобы при ConfigEntryNotReady (retry) панель и WS не перерегистрировались.
+    # WS API регистрируется однократно, даже если облако пока недоступно.
     # Подписи атрибутов для WS-форм читаются с диска заранее и в executor'е:
     # сам WS-обработчик работает в event loop, где файловый I/O запрещён.
     await async_load_attr_labels(hass)
     async_setup_websocket_api(hass)
-    await _async_register_panel(hass)
 
     # Ошибки опроса координатор сам переводит в ConfigEntryAuthFailed /
     # UpdateFailed, а HA превращает UpdateFailed первого опроса в
@@ -544,7 +531,7 @@ async def _async_start_entry(
     if forwarded:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Reload на смену options из panel WS (enabled_device_ids).
+    # Reload на смену options из WS (enabled_device_ids).
     # Снэпшотим options, чтобы отличать update_entry(data=…) от
     # update_entry(options=…) — первое бывает часто (token rotation в
     # HATokenStore), и reload-каждый-раз привёл бы к перезапуску каждые
@@ -1049,7 +1036,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
 async def _async_entry_updated(hass: HomeAssistant, entry: SberHomeConfigEntry) -> None:
     """React on options change only. data-only updates (token rotation) ignored.
 
-    `OptionsFlowWithReload` не покрывает смену options через panel WS API
+    `OptionsFlowWithReload` не покрывает смену options через WS API
     (`coordinator.async_set_enabled_device_ids`), поэтому слушаем update_entry
     вручную. HA не даёт прямого сравнения "что именно изменилось", так что
     сохраняем snapshot в hass.data и сравниваем.
@@ -1153,7 +1140,7 @@ def _should_forward_platforms(entry: SberHomeConfigEntry) -> bool:
     - `enabled_device_ids` отсутствует в options → legacy install,
       passthrough (форвардим всегда).
     - `enabled_device_ids` пустой → opt-in новый install, ничего не
-      форвардим, ждём выбора в панели.
+      форвардим, ждём выбора устройств в параметрах HA.
     - `enabled_device_ids` непустой → форвардим, платформы создадут
       entities только для выбранных (фильтр в `coordinator._filter_enabled`).
     """
@@ -1199,13 +1186,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SberHomeConfigEntry) ->
             await coordinator.async_shutdown()
         _async_remove_entry_data(hass, entry)
 
-    # Если последняя SberHome-запись уходит — снимаем panel и очищаем
-    # marker в hass.data, иначе повторное добавление integration не
-    # зарегистрирует panel снова (ранний return в _async_register_panel).
     if unloaded and not hass.config_entries.async_loaded_entries(DOMAIN):
-        with contextlib.suppress(KeyError, ValueError):
-            async_remove_panel(hass, _PANEL_URL_PATH)
-        hass.data.pop(f"{DOMAIN}_panel_registered", None)
         # Последняя запись ушла — снимаем repair issue о конфликте.
         from homeassistant.helpers import issue_registry as ir
 
@@ -1219,37 +1200,3 @@ async def async_remove_entry(hass: HomeAssistant, entry: SberHomeConfigEntry) ->
     from .auth_state import pending_auth_flows
 
     pending_auth_flows.pop(entry.entry_id, None)
-
-
-async def _async_register_panel(hass: HomeAssistant) -> None:
-    """Register frontend panel + static path (idempotent)."""
-    marker = f"{DOMAIN}_panel_registered"
-    if hass.data.get(marker):
-        return
-
-    panel_dir = str(pathlib.Path(__file__).parent / "www")
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(_PANEL_STATIC_PATH, panel_dir, cache_headers=False)]
-    )
-
-    # Version читается из manifest.json через HA loader, чтобы cache-buster
-    # panel JS менялся одновременно с версией интеграции (без дубля
-    # константы в const.py, которая регулярно отставала от manifest).
-    integration = await async_get_integration(hass, DOMAIN)
-    version = integration.version or "0"
-
-    async_register_built_in_panel(
-        hass,
-        component_name="custom",
-        sidebar_title="SberHome",
-        sidebar_icon="mdi:home-assistant",
-        frontend_url_path=_PANEL_URL_PATH,
-        config={
-            "_panel_custom": {
-                "name": "sberhome-panel",
-                "module_url": f"{_PANEL_STATIC_PATH}/sberhome-panel.js?v={version}",
-            }
-        },
-        require_admin=True,
-    )
-    hass.data[marker] = True

@@ -44,25 +44,19 @@ pytest --no-cov tests/test_light.py
 pytest --no-cov tests/test_light.py::test_turn_on
 ```
 
-Браузерные проверки голосовых команд запускают настоящие компоненты Lit,
-Chromium и тестовый микрофон. Node.js 22:
+Проверки панели, включая работу с микрофоном и редакторы сценариев,
+выполняются в репозитории `ha-sberstack-ui`. Подготовьте окружение
+по его инструкции и запустите из его корня
 
 ```bash
-npm install --prefix /tmp/sberhome-browser-tests playwright@1.66.0-alpha-2026-11-18
-/tmp/sberhome-browser-tests/node_modules/.bin/playwright install --with-deps chromium
-PLAYWRIGHT_MODULE=/tmp/sberhome-browser-tests/node_modules/playwright \
-  node --test tests/frontend/voice-panel.test.cjs
+node --test tests/house*.test.mjs
 ```
-
-Для установленного браузера задайте `CHROMIUM_PATH`; тесты не обращаются к
-реальным колонкам. Тот же набор выполняется в CI перед выпуском.
 
 Полный прогон падает, если покрытие ниже `fail_under` из
 `[tool.coverage.report]` в `pyproject.toml`. Порог только поднимаем —
 когда покрытие выросло, подними его в том же PR.
 
-Текущий показатель: **1307 passed / 13 skipped** (v5.7.1). Регрессии
-в существующих тестах — блокер для merge.
+Перед слиянием изменений убедитесь, что все существующие тесты проходят.
 
 ## Линт
 
@@ -105,7 +99,7 @@ CI требует чистый прогон. Модули с ошибками, �
 
 ## Добавление нового устройства
 
-1. Найди `image_set_type` Sber'а в логах или через панель «Debug».
+1. Найди `image_set_type` Sber'а в логах или в SberStack → Диагностика → Дом → Отладка.
 2. Маппинг `image_set_type → category` в `sbermap/spec/ha_mapping.py:IMAGE_TYPE_TO_CATEGORY`.
 3. Если категории ещё нет — добавь спецификацию features
    в `sbermap/transform/category_specs.py` и `feature_specs.py`.

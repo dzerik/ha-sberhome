@@ -20,8 +20,8 @@ from .websocket_api._common import get_config_entry, get_coordinator
 
 @callback
 def async_register(hass: HomeAssistant, register: system_health.SystemHealthRegistration) -> None:
-    """Зарегистрировать сводку и панель SberHome как страницу управления."""
-    register.async_register_info(system_health_info, "/sberhome")
+    """Зарегистрировать сводку со ссылкой на штатные настройки интеграции."""
+    register.async_register_info(system_health_info, "/config/integrations/integration/sberhome")
 
 
 async def system_health_info(hass: HomeAssistant) -> dict[str, Any]:

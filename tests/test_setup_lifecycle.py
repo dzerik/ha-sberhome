@@ -59,8 +59,6 @@ def clients() -> Iterator[list[httpx.AsyncClient]]:
     with (
         patch("custom_components.sberhome.httpx", SimpleNamespace(AsyncClient=_factory)),
         patch("custom_components.sberhome.async_init_ssl", AsyncMock(return_value=None)),
-        # Панели нужен HTTP-сервер HA — к утечкам ресурсов записи она не относится.
-        patch("custom_components.sberhome._async_register_panel", AsyncMock()),
     ):
         yield created
 

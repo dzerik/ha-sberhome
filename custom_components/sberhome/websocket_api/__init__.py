@@ -35,6 +35,7 @@ from .devices import (
 )
 from .diagnose import ws_diagnose_device
 from .enabled import ws_set_device_area, ws_set_enabled, ws_toggle_device
+from .images import ws_device_image
 from .intents import (
     ws_control_intent,
     ws_create_intent,
@@ -109,6 +110,7 @@ _COMMANDS = (
     ws_audio_configure,
     ws_audio_test,
     ws_capabilities,
+    ws_device_image,
     ws_get_status,
     ws_get_devices,
     ws_device_detail,
@@ -221,6 +223,7 @@ __all__ = [
     "ws_get_settings",
     "ws_capabilities",
     "ws_get_status",
+    "ws_device_image",
     "ws_inject_ws_message",
     "ws_list_listeners",
     "ws_message_log",

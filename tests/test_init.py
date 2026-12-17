@@ -1,4 +1,4 @@
-"""Tests for __init__.py — panel registration + lifecycle."""
+"""Tests for __init__.py — setup and lifecycle."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from custom_components.sberhome import (
     CONFIG_SCHEMA,
-    _async_register_panel,
     async_migrate_entry,
     async_setup_entry,
     async_unload_entry,
@@ -70,87 +69,6 @@ def test_config_schema_invalid_listener_filter_rejected() -> None:
         CONFIG_SCHEMA(config)
 
 
-@pytest.mark.asyncio
-async def test_panel_registration_uses_manifest_version() -> None:
-    """`_async_register_panel` должен читать версию из manifest.json через
-    `async_get_integration(hass, DOMAIN).version`, а не из захардкоженной
-    константы в const.py (которая регулярно отставала от manifest).
-
-    Это не позволяет сломаться cache-buster'у panel JS при апдейтах через
-    HACS.
-    """
-    hass = MagicMock()
-    hass.data = {}
-    hass.http.async_register_static_paths = AsyncMock()
-
-    integration = MagicMock()
-    integration.version = "3.4.3"
-
-    with (
-        patch(
-            "custom_components.sberhome.async_get_integration",
-            AsyncMock(return_value=integration),
-        ),
-        patch(
-            "custom_components.sberhome.async_register_built_in_panel",
-        ) as mock_register,
-    ):
-        await _async_register_panel(hass)
-
-    mock_register.assert_called_once()
-    config = mock_register.call_args.kwargs["config"]
-    module_url = config["_panel_custom"]["module_url"]
-    assert "?v=3.4.3" in module_url, (
-        f"module_url должен содержать актуальную версию из manifest, получено: {module_url}"
-    )
-    assert hass.data[f"{DOMAIN}_panel_registered"] is True
-
-
-@pytest.mark.asyncio
-async def test_panel_registration_idempotent() -> None:
-    """Повторный вызов `_async_register_panel` не должен регистрировать
-    панель дважды — защита от гонок при одновременной загрузке нескольких
-    config entries."""
-    hass = MagicMock()
-    hass.data = {f"{DOMAIN}_panel_registered": True}
-    hass.http.async_register_static_paths = AsyncMock()
-
-    with patch(
-        "custom_components.sberhome.async_register_built_in_panel",
-    ) as mock_register:
-        await _async_register_panel(hass)
-
-    mock_register.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_panel_registration_handles_missing_version() -> None:
-    """Если по какой-то причине `integration.version` is None,
-    cache-buster всё равно должен быть валидной строкой (не упасть на
-    `?v=None`)."""
-    hass = MagicMock()
-    hass.data = {}
-    hass.http.async_register_static_paths = AsyncMock()
-
-    integration = MagicMock()
-    integration.version = None
-
-    with (
-        patch(
-            "custom_components.sberhome.async_get_integration",
-            AsyncMock(return_value=integration),
-        ),
-        patch(
-            "custom_components.sberhome.async_register_built_in_panel",
-        ) as mock_register,
-    ):
-        await _async_register_panel(hass)
-
-    module_url = mock_register.call_args.kwargs["config"]["_panel_custom"]["module_url"]
-    assert "?v=" in module_url
-    assert "None" not in module_url
-
-
 # -----------------------------------------------------------------------------
 # async_setup_entry lifecycle — first_refresh + error mapping
 # -----------------------------------------------------------------------------
@@ -193,7 +111,6 @@ def _patch_setup_dependencies(
             "custom_components.sberhome.SberHomeCoordinator",
             return_value=coord_mock,
         ),
-        "panel": patch("custom_components.sberhome._async_register_panel", AsyncMock()),
         "ws_api": patch("custom_components.sberhome.async_setup_websocket_api", MagicMock()),
         "attr_labels": patch("custom_components.sberhome.async_load_attr_labels", AsyncMock()),
         "store": patch("custom_components.sberhome.HATokenStore", MagicMock()),
@@ -337,7 +254,7 @@ async def test_async_setup_entry_failed_cleanup_keeps_original_error() -> None:
 
 
 # -----------------------------------------------------------------------------
-# async_unload_entry — coordinator.async_shutdown + panel cleanup
+# async_unload_entry — coordinator.async_shutdown
 # -----------------------------------------------------------------------------
 
 
@@ -348,7 +265,6 @@ async def test_async_unload_entry_calls_coordinator_shutdown() -> None:
     только на hass.stop, не на reload)."""
     hass = MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    # Есть ещё одна загруженная запись — panel остаётся
     hass.config_entries.async_loaded_entries = MagicMock(return_value=[MagicMock()])
     hass.data = {}
 
@@ -432,32 +348,6 @@ async def test_async_unload_entry_skips_shutdown_on_failed_unload() -> None:
 
     assert result is False
     coord_mock.async_shutdown.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_async_unload_entry_removes_panel_marker_on_last() -> None:
-    """При unload ПОСЛЕДНЕГО config entry интеграция снимает panel
-    и очищает marker в `hass.data`. Без очистки marker'а повторное
-    добавление integration не зарегистрирует panel снова (idempotent
-    check в `_async_register_panel`)."""
-    hass = MagicMock()
-    hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    hass.config_entries.async_loaded_entries = MagicMock(return_value=[])
-    hass.data = {f"{DOMAIN}_panel_registered": True}
-
-    coord_mock = MagicMock()
-    coord_mock.async_shutdown = AsyncMock()
-
-    entry = MagicMock()
-    entry.options = {"enabled_device_ids": ["dev_1"]}
-    entry.runtime_data = coord_mock
-
-    with patch("custom_components.sberhome.async_remove_panel") as mock_remove:
-        result = await async_unload_entry(hass, entry)
-
-    assert result is True
-    mock_remove.assert_called_once()
-    assert f"{DOMAIN}_panel_registered" not in hass.data
 
 
 @pytest.mark.asyncio

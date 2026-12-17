@@ -796,8 +796,7 @@ async def setup_sberhome(
 ) -> AsyncIterator[Callable[..., Awaitable[MockConfigEntry]]]:
     """Настроить интеграцию целиком поверх ``fake_cloud``.
 
-    Подменяются только сеть (``httpx.MockTransport``), SSL-контекст, панель
-    (ей нужен HTTP-сервер HA) и WebSocket-соединение с облаком — оно ждёт
+    Подменяются только сеть (``httpx.MockTransport``), SSL-контекст и WebSocket-соединение с облаком — оно ждёт
     вечно, как живое подключение без событий.
     """
 
@@ -834,7 +833,6 @@ async def setup_sberhome(
     with (
         patch("custom_components.sberhome.httpx", SimpleNamespace(AsyncClient=_client)),
         patch("custom_components.sberhome.async_init_ssl", AsyncMock(return_value=None)),
-        patch("custom_components.sberhome._async_register_panel", AsyncMock()),
         patch("custom_components.sberhome.coordinator.SberHomeCoordinator._run_ws", _idle_ws),
     ):
         yield _setup

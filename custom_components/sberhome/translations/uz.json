@@ -134,7 +134,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         }
       }
     },
@@ -144,11 +144,11 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         },
         "device_id": {
           "name": "Qurilma ID",
-          "description": "Sber device_id (SberHome panelining «Diagnostika» yorligʻi). Faqat lotin harflari, raqamlar, - va _."
+          "description": "Sber device_id (SberStack → Diagnostika → Uy). Faqat lotin harflari, raqamlar, - va _."
         },
         "state": {
           "name": "Kerakli holat",
@@ -162,7 +162,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         }
       }
     },
@@ -172,7 +172,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         },
         "message": {
           "name": "Xabar",
@@ -190,7 +190,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         },
         "message": {
           "name": "Xabar",
@@ -258,7 +258,7 @@
         },
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         }
       }
     }
@@ -274,11 +274,11 @@
     },
     "background_poll_disabled": {
       "title": "SberHome ayrim fon yangilanishlarini o'chirdi",
-      "description": "Xatodan keyin quyidagi fon yangilanishlari o'chirildi: {polls}. Qurilmalarni boshqarish ishlaydi, lekin ssenariylar, proshivkalar yoki kolonka ma'lumotlari eskirgan bo'lishi mumkin. Ularni qayta yoqish uchun SberHome panelida «Yangilash» tugmasini bosing yoki integratsiyani qayta yuklang."
+      "description": "Xatodan keyin quyidagi fon yangilanishlari o'chirildi: {polls}. Qurilmalarni boshqarish ishlaydi, lekin ssenariylar, proshivkalar yoki kolonka ma'lumotlari eskirgan bo'lishi mumkin. Ularni qayta yoqish uchun sberhome.refresh amalini bajaring yoki integratsiyani qayta yuklang."
     },
     "multiple_config_entries": {
-      "title": "Bir nechta SberHome yozuvi: panel faqat bittasini boshqaradi",
-      "description": "SberHome bitta Home Assistant uchun bitta Sber akkauntini qo'llab-quvvatlaydi, hozir esa integratsiya yozuvlari {count} ta. SberHome paneli faqat «{active}» yozuvi bilan ishlaydi. Qolgan yozuvlar ({others}) paneldan boshqarilmaydi: ular uchun qurilmalarni tanlab bo'lmaydi va ular panelda ko'rinmaydi. Ulardagi mavjud obyektlar siz bu yozuvlarni o'chirmaguningizcha ishlashda davom etadi. Home Assistant ortiqcha yozuvlarni o'zi o'chirmaydi va yangisini qo'shishga endi ruxsat bermaydi. Ortiqcha yozuvlarni «Sozlamalar → Qurilmalar va xizmatlar → SberHome» bo'limida o'chiring. Boshqa akkaunt kerak bo'lsa, SberHome'ning barcha yozuvlarini o'chiring va kerakli akkaunt bilan kirib, integratsiyani qaytadan qo'shing."
+      "title": "Bir nechta SberHome yozuvi",
+      "description": "SberHome bitta Sber akkauntini qoʻllab-quvvatlaydi. Yozuvlar soni — {count}. WebSocket buyruqlari uchun «{active}» yozuvi ishlatiladi. Qolgan yozuvlar ({others}) saqlanadi. «Sozlamalar → Qurilmalar va xizmatlar → SberHome» boʻlimini tekshiring."
     }
   },
   "entity": {

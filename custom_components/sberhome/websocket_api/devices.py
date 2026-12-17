@@ -241,14 +241,14 @@ def ws_get_devices(
         bridge = _bridge_info(dto, hass)
         ha_device = find_ha_device(hass, coord, device_id)
         ha_area_id = ha_device.area_id if ha_device else None
-        # Иконка из Sber CDN: предпочитаем list_on (маленький square icon),
-        # fallback на cards_3d_on (тоже small). Полный URL строится фронтом.
+        # В браузер передаём ключ изображения для sberhome/device_image.
         raw = coord.state_cache.get_raw_payload(device_id) or {}
-        images = raw.get("images", {}) if isinstance(raw, dict) else {}
-        icon_path = (
-            images.get("list_on")
-            or images.get("cards_3d_on")
-            or images.get("launcher_small_box_on")
+        images = raw.get("images")
+        if not isinstance(images, dict):
+            images = {}
+        icon_field = next(
+            (key for key in ("list_on", "cards_3d_on", "launcher_small_box_on") if images.get(key)),
+            None,
         )
         out.append(
             {
@@ -279,7 +279,7 @@ def ws_get_devices(
                 "entity_count": len(ents),
                 "platforms": sorted({str(e.platform) for e in ents}),
                 "ha_area_id": ha_area_id,
-                "icon_path": icon_path,
+                "icon_field": icon_field,
             }
         )
 
