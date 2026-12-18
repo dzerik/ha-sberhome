@@ -1,6 +1,6 @@
 [project]
 name = "ha-sberhome"
-version = "7.0.1"
+version = "7.0.2b1"
 description = "Home Assistant integration for Sber smart home (Салют)"
 requires-python = ">=3.13"
 license = "MIT"
