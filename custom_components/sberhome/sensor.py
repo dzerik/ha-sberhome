@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
-from .entity import SberBaseEntity
+from .entity import SberBaseEntity, supports_sub_pairing
 from .sbermap import HaEntityData
 from .stereo_entities import async_setup_stereo_entities
 
@@ -36,14 +36,16 @@ async def async_setup_entry(
         for ent in ha_entities:
             if ent.platform is Platform.SENSOR and ent.sber_category != "sber_stereo_pair":
                 entities.append(SberSbermapSensor(coordinator, device_id, ent))
-    # Diagnostic: для каждого hub-устройства — sub-device counter из
-    # discovery. Создаются всегда, даже если discovery ещё не успел
-    # отработать; до первого poll отдают None (unavailable в HA UI).
+    # Gateway reports child counts even for devices outside the discovery categories.
     # Только выбранные: счётчик подустройств хаба — такая же сущность, как
     # прочие, и создавать её для невыбранного устройства значит тащить его в
     # Home Assistant мимо выбора пользователя.
     enabled = coordinator.enabled_devices
-    for device_id in coordinator._hub_device_ids():
+    hub_ids = dict.fromkeys(coordinator._hub_device_ids())
+    for device_id, dto in enabled.items():
+        if dto.children and dto.children.limit and supports_sub_pairing(dto):
+            hub_ids[device_id] = None
+    for device_id in hub_ids:
         if device_id not in enabled:
             continue
         entities.append(SberHubSubdeviceCount(coordinator, device_id))
@@ -97,7 +99,7 @@ class SberSbermapSensor(SberBaseEntity, SensorEntity):
 
 
 class SberHubSubdeviceCount(SberBaseEntity, SensorEntity):
-    """Diagnostic counter — сколько sub-устройств видит хаб через discovery.
+    """Child count reported by Gateway, with discovery as a fallback.
 
     Источник данных: `coordinator.discovery_info[device_id]` — dict из
     `/devices/{id}/discovery`. Sber возвращает разные shapes для разных
@@ -122,6 +124,9 @@ class SberHubSubdeviceCount(SberBaseEntity, SensorEntity):
 
     @property
     def native_value(self) -> int | None:
+        dto = self._device_dto
+        if dto and dto.children and dto.children.count is not None:
+            return int(dto.children.count)
         info = self.coordinator.discovery_info.get(self._device_id)
         if not isinstance(info, dict):
             return None
@@ -132,3 +137,11 @@ class SberHubSubdeviceCount(SberBaseEntity, SensorEntity):
         if isinstance(info.get("count"), int):
             return info["count"]
         return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        """Capacity reported by the hub, when present in Gateway."""
+        dto = self._device_dto
+        if dto and dto.children and dto.children.limit is not None:
+            return {"limit": int(dto.children.limit)}
+        return {}

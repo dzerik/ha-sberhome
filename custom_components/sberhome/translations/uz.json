@@ -270,6 +270,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "sub_pairing": {
+        "name": "Qurilma qo‘shilmoqda"
+      },
       "stereo_online": {
         "name": "Ulanish"
       },
@@ -627,6 +630,15 @@
     },
     "no_speakers_in_home": {
       "message": "«{home}» uyida Sber kolonkalari yoʻq. «Salyut!» ilovasida bu uyga SberBoom, Portal yoki Satellite qoʻshing."
+    },
+    "intent_update_restored": {
+      "message": "O‘zgarishlar saqlanmadi. Bulutdagi ssenariyning dastlabki holati tasdiqlandi. Qayta saqlash mumkin."
+    },
+    "intent_update_check": {
+      "message": "Saqlash tasdiqlanmadi. Ssenariy faol bo‘lishi mumkin. Tahrirlashdan oldin uni Salyutda tekshiring."
+    },
+    "intent_update_unavailable": {
+      "message": "Asl ssenariyni o‘qib bo‘lmadi. O‘zgarishlar yuborilmadi."
     },
     "message_template_error": {
       "message": "Matndagi shablonni qayta ishlab boʻlmadi: {error}"

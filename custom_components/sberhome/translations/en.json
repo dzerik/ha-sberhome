@@ -270,6 +270,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "sub_pairing": {
+        "name": "Pairing a device"
+      },
       "stereo_online": {
         "name": "Connection"
       },
@@ -627,6 +630,15 @@
     },
     "no_speakers_in_home": {
       "message": "There are no Sber speakers in home \"{home}\". Add a SberBoom, Portal or Satellite to this home in the Salute app."
+    },
+    "intent_update_restored": {
+      "message": "Изменения не сохранены. В облаке подтверждено исходное состояние сценария. Можно повторить сохранение."
+    },
+    "intent_update_check": {
+      "message": "Не удалось подтвердить сохранение. Сценарий может быть активен. Проверьте его в Салюте перед повторной правкой."
+    },
+    "intent_update_unavailable": {
+      "message": "Не удалось прочитать исходный сценарий. Изменения не отправлены."
     },
     "message_template_error": {
       "message": "Could not render the template in the text: {error}"

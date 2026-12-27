@@ -19,6 +19,13 @@ if TYPE_CHECKING:
     from .sbermap import HaEntityData
 
 
+def supports_sub_pairing(dto: DeviceDto) -> bool:
+    """Only devices advertising child pairing are hubs. Stereo groups also have children."""
+    return dto.reported("sub_pairing") is not None or any(
+        attr.key == "sub_pairing" for attr in dto.attributes or ()
+    )
+
+
 class SberBaseEntity(CoordinatorEntity[SberHomeCoordinator]):
     """Base class for all SberHome entities (DTO-driven)."""
 

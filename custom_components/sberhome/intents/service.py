@@ -6,6 +6,7 @@ WS endpoints (`websocket_api/intents.py`) делегируют сюда. Сам 
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ServiceValidationError, TemplateError
@@ -96,6 +97,90 @@ class IntentService:
             result.enabled = False
         return result
 
+    async def _saved_document(self, scenario_id: str) -> dict[str, Any]:
+        """Read a complete, restorable snapshot of the requested scenario only."""
+        response = await self._coord.client.transport.get(f"/scenario/v2/scenario/{scenario_id}")
+        raw = response.json()
+        if isinstance(raw, dict):
+            raw = raw.get("result", raw)
+        if (
+            not isinstance(raw, dict)
+            or raw.get("id") != scenario_id
+            or not isinstance(raw.get("steps"), list)
+            or not isinstance(raw.get("is_active"), bool)
+        ):
+            raise ValueError("Incomplete scenario snapshot")
+        return deepcopy(raw)
+
+    @staticmethod
+    def _same_content(left: dict[str, Any], right: dict[str, Any]) -> bool:
+        """Fail closed on unknown changes, including changes to nested actions."""
+        return {**left, "is_active": False} == {**right, "is_active": False}
+
+    async def _restore_disabled(
+        self, scenario_id: str, original: dict[str, Any], attempted: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Check ambiguous writes before compensating. Never execute a scenario."""
+        current = await self._saved_document(scenario_id)
+        if self._same_content(current, attempted):
+            if not current["is_active"]:
+                return current
+            if original["is_active"]:
+                return current
+            # The cloud can enable a scenario again when replacing its content.
+            if not self._same_content(current, original):
+                try:
+                    await self._coord.client.transport.put(
+                        f"/scenario/v2/scenario/{scenario_id}", json=deepcopy(original)
+                    )
+                except Exception:
+                    # Even a timeout can follow a committed write.
+                    return await self._saved_document(scenario_id)
+                current = await self._saved_document(scenario_id)
+            if self._same_content(current, original) and current["is_active"]:
+                try:
+                    await self._coord.client.scenarios.set_active(scenario_id, False)
+                except Exception:
+                    # Confirm the actual result even if the acknowledgement was lost.
+                    return await self._saved_document(scenario_id)
+                return await self._saved_document(scenario_id)
+        return current
+
+    async def _update_disabled(
+        self, scenario_id: str, body: dict[str, Any], spec: IntentSpec
+    ) -> IntentSpec:
+        """Keep an unmodified backup and report the verified outcome of both writes."""
+        try:
+            original = await self._saved_document(scenario_id)
+        except Exception as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="intent_update_unavailable"
+            ) from err
+        try:
+            response = await self._coord.client.transport.put(
+                f"/scenario/v2/scenario/{scenario_id}", json=body
+            )
+            payload = response.json()
+            if isinstance(payload, dict) and "result" in payload:
+                payload = payload["result"]
+            result = decode_scenario(payload) if isinstance(payload, dict) else spec
+            await self._coord.client.scenarios.set_active(scenario_id, False)
+        except Exception as err:
+            try:
+                current = await self._restore_disabled(scenario_id, original, body)
+            except Exception:
+                current = None
+            if (
+                current is not None
+                and not current["is_active"]
+                and self._same_content(current, body)
+            ):
+                return decode_scenario(current)
+            key = "intent_update_restored" if current == original else "intent_update_check"
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=key) from err
+        result.enabled = False
+        return result
+
     async def update_intent(self, scenario_id: str, spec: IntentSpec) -> IntentSpec:
         """Обновить существующий сценарий.
 
@@ -109,6 +194,8 @@ class IntentService:
         # Sber хочет id внутри body для PUT — encoder его не ставит,
         # но можем добавить из аргумента.
         body["id"] = scenario_id
+        if not spec.enabled:
+            return await self._update_disabled(scenario_id, body, spec)
         resp = await self._coord.client.transport.put(
             f"/scenario/v2/scenario/{scenario_id}", json=body
         )
@@ -116,9 +203,6 @@ class IntentService:
         if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
             payload = payload["result"]
         result = decode_scenario(payload) if isinstance(payload, dict) else spec
-        if not spec.enabled:
-            await self._coord.client.scenarios.set_active(scenario_id, False)
-            result.enabled = False
         return result
 
     async def delete_intent(self, scenario_id: str) -> None:
