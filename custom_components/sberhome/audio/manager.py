@@ -422,6 +422,8 @@ class SpeakerAudioManager:
             task = self.hass.async_create_background_task(
                 self._run(serial, source, started, test=test, resolve=resolve),
                 f"sberhome audio {serial}",
+                # Register the task and notify buffering before even a ready probe can play.
+                eager_start=False,
             )
 
             def completed(done: asyncio.Task[None]) -> None:

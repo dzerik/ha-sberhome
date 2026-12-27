@@ -280,6 +280,37 @@ async def test_backend_refresh_failure_preserves_gateway_and_hides_secret(runtim
     assert SECRET not in repr(status) + caplog.text
 
 
+async def test_ready_codec_probe_still_allows_stop_before_prepare(runtime_factory, monkeypatch):
+    """A completed executor future need not yield back to the event loop."""
+    env = runtime_factory(options={"audio_output": {"SN1": True}})
+    hass = env.owner.hass
+    original = hass.async_add_executor_job
+
+    def immediate_probe(target, *args):
+        if target is env.owner._codec_probe:
+            done = asyncio.get_running_loop().create_future()
+            done.set_result(target(*args))
+            return done
+        return original(target, *args)
+
+    monkeypatch.setattr(hass, "async_add_executor_job", immediate_probe)
+    changes = []
+    unsubscribe = env.owner.async_add_listener(
+        lambda: changes.append(env.owner.states["SN1"].state)
+    )
+    try:
+        task = asyncio.create_task(env.owner.async_play("SN1", "https://example.test/track"))
+        await asyncio.sleep(0)
+        await env.owner.async_stop("SN1")
+        with pytest.raises(AudioError, match="audio_playback_failed"):
+            await asyncio.wait_for(task, 1)
+        assert changes[0] == "buffering"
+        assert not env.sources
+        assert env.owner.states["SN1"].state == "idle"
+    finally:
+        unsubscribe()
+
+
 async def test_eof_finishes_idle_and_closes_session_source(runtime_factory):
     env = runtime_factory(options={"audio_output": {"SN1": True}})
     env.frames = 51
