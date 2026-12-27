@@ -1,8 +1,8 @@
-"""Support for SberHome buttons — sbermap-driven (PR #7 + PR #9).
+"""Support for SberHome buttons.
 
 Button entities:
 - `SberSbermapButton` — per-device fire-and-forget actions (intercom unlock,
-  reject_call, …) описанные в sbermap CategorySpec.
+  reject_call, …) описанные в реестре Gateway.
 - `SberScenarioButton` — отдельная entity на каждый Sber-сценарий из
   ScenarioAPI; нажатие вызывает запуск сценария.
 - `SberScenarioControlButton` — отдельные stop/cancel операции сценария.
@@ -18,13 +18,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from salute_client.exceptions import ApiError
 
-from .action_errors import async_translate_cloud_errors
-from .aiosber.exceptions import ApiError
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
 from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
-from .sbermap import HaEntityData, build_button_press_command
+from .runtime.action_errors import async_translate_cloud_errors
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -46,7 +47,7 @@ async def async_setup_entry(
             if ent.platform is Platform.BUTTON:
                 entities.append(SberSbermapButton(coordinator, device_id, ent))
     async_add_entities(entities)
-    from .audio_entities import async_setup_audio_entities
+    from .audio.entities import async_setup_audio_entities
 
     async_setup_audio_entities(entry, Platform.BUTTON, async_add_entities)
     known: set[str] = set()
@@ -97,7 +98,7 @@ class SberSbermapButton(SberBaseEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         await self._async_send_attrs(
-            build_button_press_command(
+            commands.button_press(
                 device_id=self._device_id,
                 key=self._state_key,
                 command_value=self._command_value,

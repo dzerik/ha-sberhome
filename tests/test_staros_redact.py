@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from custom_components.sberhome._staros_redact import REDACTED, redact_staros_tree
+from custom_components.sberhome.monitoring.staros_redact import REDACTED, redact_staros_tree
 
 
 def test_masks_device_identifier_copy_nodes():

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.sberhome.audio import AudioError
+from custom_components.sberhome.audio.manager import AudioError
 
 from .test_audio_runtime import audio_setup  # noqa: F401
 
@@ -49,7 +49,7 @@ async def test_invalid_pcm_rejected_before_backend_lookup(voice_audio_setup):
 async def test_voice_failure_logs_safe_type_and_site_only(
     voice_audio_setup, caplog, protocol_error
 ):
-    from custom_components.sberhome.aiosber.sbercast import CastProtocolError
+    from salute_client.cast import CastProtocolError
 
     manager, _, _, _, _ = voice_audio_setup
     secret = "private-token-and-audio-text"
@@ -144,7 +144,7 @@ async def test_probe_waits_for_voice_to_finish(voice_audio_setup):
 
 @pytest.mark.parametrize("failure", ["auth", "network", "closed"])
 async def test_voice_preflight_maps_unavailable_transport_safely(voice_audio_setup, failure):
-    from custom_components.sberhome.aiosber.exceptions import AuthError
+    from salute_client.exceptions import AuthError
 
     manager, _, backend, _, _ = voice_audio_setup
     if failure == "closed":

@@ -6,6 +6,8 @@ import httpx
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from tests.registry_helpers import sole_device
+
 from ..fake_cloud import FakeSberCloud, device
 from .conftest import Panel
 
@@ -23,7 +25,7 @@ async def test_stereo_parent_detail_and_speech_lists(hass, setup_sberhome, fake_
     sboom = MockConfigEntry(domain="sboom_ha")
     sboom.add_to_hass(hass)
     devices = dr.async_get(hass)
-    pair = devices.async_get_device(identifiers={("sber_stereo_pair", DIGEST)})
+    pair = sole_device(devices, ("sber_stereo_pair", DIGEST))
     local = devices.async_get_or_create(
         config_entry_id=sboom.entry_id, identifiers={("sber_stereo_pair", DIGEST)}, name="SBoom"
     )
@@ -337,3 +339,146 @@ async def test_condition_schema_exposes_read_only_sensor_attributes(
     assert condition["result"]["fields"] == [
         {"key": "water_leak_state", "type": "BOOL", "label": "Water leak state", "current": False}
     ]
+
+
+async def test_loop_uses_exported_ids_even_without_partner_meta(
+    hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud, panel: Panel
+) -> None:
+    from types import SimpleNamespace
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.sberhome.diagnostics import async_get_config_entry_diagnostics
+
+    bridge_entry = MockConfigEntry(domain="sber_mqtt_bridge")
+    bridge_entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create("light", "hue", "one", suggested_object_id="one")
+    bridge_entry.runtime_data = SimpleNamespace(
+        bridge=SimpleNamespace(
+            enabled_entity_ids=["light.one", "light.two"],
+            cloud_known_entities=["light.one"],
+            ha_serial_prefix="abc12345",
+            entities={
+                "light.one": SimpleNamespace(
+                    name="Lamp",
+                    original_name="Lamp",
+                    category="light",
+                    linked_device={"name": "Lamp", "model": "M-1", "mac": "test-device"},
+                )
+            },
+        )
+    )
+    fake_cloud.devices = [
+        device("cloud", external_id="light.one", manufacturer="Vendor"),
+        device("pending", serial="light.two"),
+        device(
+            "foreign", external_id="light.one", partner_meta={"ha_serial_number": "ha-12345678"}
+        ),
+        device("possible", name="Lamp"),
+        device("hardware", partner_meta={"ha_serial_number": "test-device"}),
+        device("plain", name="No link", partner_meta={"secret": "private"}),
+        device("marker", partner_meta={"ha_serial_number": "ha-abc12345"}),
+        device("conflict", external_id="light.one", serial="light.two"),
+    ]
+    entry = await setup_sberhome(options={"enabled_device_uids": []})
+    rows = {d["device_id"]: d for d in (await panel("get_devices"))["result"]["devices"]}
+    assert rows["cloud"]["is_own_loop"] and rows["cloud"]["loop_status"] == "confirmed"
+    assert rows["cloud"]["loop_reason"] == "external_id"
+    assert rows["cloud"]["bridge_source_entity_id"] == "light.one"
+    assert rows["cloud"]["manufacturer"] == "Vendor" and not rows["cloud"]["enabled"]
+    assert rows["possible"]["loop_reason"] == "product"
+    assert rows["plain"]["loop_status"] == "unknown"
+    assert rows["marker"]["loop_reason"] == "instance_marker"
+    assert rows["hardware"]["loop_reason"] == "hardware_marker"
+    for key in ("pending", "possible", "marker", "hardware"):
+        assert rows[key]["loop_status"] == "possible" and not rows[key]["is_own_loop"]
+    for key in ("foreign", "conflict"):
+        assert rows[key]["loop_status"] == "conflict" and not rows[key]["is_own_loop"]
+    detail = (await panel("device_detail", device_id="cloud"))["result"]
+    for field in (
+        "is_own_loop",
+        "loop_status",
+        "bridge_source_entity_id",
+        "discovery",
+        "gateway_fields",
+    ):
+        assert detail[field] == rows["cloud"][field]
+    assert "private" not in str(rows) and "test-device" not in str(rows)
+    diagnostics = (await async_get_config_entry_diagnostics(hass, entry))["devices"]
+    assert diagnostics["cloud"]["loop_status"] == "confirmed"
+    assert diagnostics["foreign"]["gateway_fields"]["ha_serial_number"]
+    assert "ha-12345678" not in str(diagnostics) and "light.one" not in str(diagnostics)
+
+
+async def test_vhub_complete_local_export_with_duplicate_names(
+    hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud, panel: Panel
+) -> None:
+    from types import SimpleNamespace
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.sberhome.diagnostics import async_get_config_entry_diagnostics
+    from tests.test_import_options import _open_import
+
+    entry = MockConfigEntry(domain="sber_mqtt_bridge")
+    entry.add_to_hass(hass)
+    entities = {
+        "light." + key: SimpleNamespace(
+            category="light",
+            name="Lamp",
+            original_name="Lamp",
+            linked_device={"manufacturer": "Vendor", "model": "X"},
+        )
+        for key in ["a", "b", "c"]
+    }
+    bridge = SimpleNamespace(
+        enabled_entity_ids=list(entities),
+        cloud_known_entities=list(entities),
+        entities=entities,
+        redefinitions={"light.a": {"name": "Desk"}},
+    )
+    entry.runtime_data = SimpleNamespace(bridge=bridge)
+    fake_cloud.devices = [
+        device(
+            "hub",
+            device_info={"manufacturer": "HA-SberBridge", "model": "VHub"},
+            external_id="scope::root",
+            full_categories=[{"slug": "hub"}],
+        ),
+        *(
+            device(
+                key,
+                name="Desk" if key == "a" else "Lamp",
+                parent_id="hub",
+                external_id="scope::" + key,
+                serial="",
+                device_info={"manufacturer": "Vendor", "model": "X"},
+                full_categories=[{"slug": "light"}],
+            )
+            for key in ["a", "b", "c"]
+        ),
+        device("native", name="Unrelated"),
+    ]
+    ha_entry = await setup_sberhome(options={"enabled_device_uids": []})
+    rows = {d["device_id"]: d for d in (await panel("get_devices"))["result"]["devices"]}
+    assert {k for k, d in rows.items() if d["is_own_loop"]} == {"a", "b", "c"}
+    assert rows["a"]["bridge_source_entity_id"] == "light.a"
+    assert rows["a"]["loop_reason"] == "vhub_name"
+    assert rows["b"]["bridge_source_entity_id"] is None
+    assert rows["b"]["loop_reason"] == "vhub_group"
+    assert not any(d["enabled"] for d in rows.values())
+    detail = (await panel("device_detail", device_id="b"))["result"]
+    assert detail["loop_reason"] == "vhub_group" and detail["is_own_loop"]
+    assert detail["bridge_source_entity_id"] is None
+    form = await _open_import(hass, ha_entry)
+    labels = {
+        o["value"]: o["label"]
+        for o in next(iter(form["data_schema"].schema.values())).config["options"]
+    }
+    assert "light.a" in labels["a"] and "HA" in labels["b"] and "None" not in labels["b"]
+    diag = (await async_get_config_entry_diagnostics(hass, ha_entry))["devices"]
+    assert diag["a"]["loop_reason"] == "vhub_name"
+    assert "light.a" not in str(diag)
+    bridge.cloud_known_entities = ["light.a"]
+    refreshed = (await panel("get_devices"))["result"]["devices"]
+    assert not any(d["is_own_loop"] for d in refreshed)

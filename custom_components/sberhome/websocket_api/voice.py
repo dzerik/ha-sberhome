@@ -10,13 +10,13 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from salute_client.audio.voice import MAX_SOURCE_BYTES
+from salute_mapper.gateway_entities import resolve_device_category
 
-from ..action_errors import async_error_message
-from ..aiosber.audio.voice import MAX_SOURCE_BYTES
+from ..audio.voice_commands import tts_engines
 from ..const import DOMAIN
-from ..sbermap import resolve_device_category
+from ..runtime.action_errors import async_error_message
 from ..tts_surrogate.service import SBER_SPEAKER_CATEGORY
-from ..voice_commands import tts_engines
 from ._common import get_coordinator
 from .tts_surrogate import _serialize_speaker
 

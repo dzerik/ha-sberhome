@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.exceptions import ServiceValidationError
+from salute_client.home.dto.scenario import ScenarioEventDto
+from salute_client.home.dto.union import UnionDto
+from salute_scenarios.spec import IntentAction, IntentSpec
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioEventDto
-from custom_components.sberhome.aiosber.dto.union import UnionDto
 from custom_components.sberhome.intents.service import IntentService
-from custom_components.sberhome.intents.spec import IntentAction, IntentSpec
 
 
 def _build_service(
@@ -328,7 +330,9 @@ class TestRenderPhraseTemplates:
 async def test_disabled_save_applies_dedicated_active_endpoint(operation, returned_active):
     """Live cloud ignored is_active:false on POST; editing must also keep it disabled."""
     response = {**SAMPLE_SCENARIO, "is_active": returned_active}
-    service, coord = _build_service(**{f"{operation}_response": response})
+    service, coord = _build_service(
+        list_response=SAMPLE_SCENARIO, **{f"{operation}_response": response}
+    )
     coord.client.scenarios.set_active = AsyncMock()
     spec = IntentSpec(name="Отключённый", phrases=["проверка"], enabled=False)
     if operation == "create":
@@ -355,3 +359,75 @@ async def test_missing_home_id_skips_unaddressed_history():
     coord.state_cache.get_homes.return_value = [UnionDto()]
     assert (await service.list_intents())[0].last_fired_at is None
     coord.client.scenarios.history.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure", ["patch", "put", "restore", "changed", "saved", "unknown"])
+async def test_partial_disabled_update_reconciles_only_our_scenario(failure):
+    """Use a readback after an ambiguous write and never execute a scenario."""
+    before = {**SAMPLE_SCENARIO, "is_active": False, "opaque": {"value": 7}}
+    cloud = deepcopy(before)
+    service, coord = _build_service()
+    client = coord.client
+    url = "/scenario/v2/scenario/sc-1"
+
+    def read(path):
+        assert path == url
+        if failure == "unknown" and cloud != before:
+            raise TimeoutError
+        return MagicMock(json=lambda: {"result": deepcopy(cloud)})
+
+    def put(path, *, json):
+        assert path == url
+        if failure == "restore" and json["name"] == before["name"]:
+            raise TimeoutError
+        cloud.clear()
+        cloud.update(deepcopy(json), is_active=True)
+        if failure == "put" and json["name"] != before["name"]:
+            raise TimeoutError
+        return MagicMock(json=lambda: deepcopy(cloud))
+
+    def patch(target, active):
+        assert target == "sc-1" and active is False
+        if cloud["name"] != before["name"]:
+            if failure == "changed":
+                cloud["name"] = "Другая правка"
+            if failure == "saved":
+                cloud["is_active"] = False
+            raise TimeoutError
+        cloud["is_active"] = False
+
+    client.transport.get.side_effect = read
+    client.transport.put.side_effect = put
+    client.scenarios.set_active = AsyncMock(side_effect=patch)
+    spec = IntentSpec(id="sc-1", name="Новое", phrases=["новое"], enabled=False)
+    if failure == "saved":
+        saved = await service.update_intent("sc-1", spec)
+        assert not saved.enabled
+        assert saved.name == "Новое"
+    else:
+        with pytest.raises(ServiceValidationError) as err:
+            await service.update_intent("sc-1", spec)
+        if failure in ("patch", "put"):
+            assert err.value.translation_key == "intent_update_restored"
+            assert cloud == before
+            failure = "retry"
+            client.scenarios.set_active.side_effect = None
+            assert not (await service.update_intent("sc-1", spec)).enabled
+        else:
+            assert err.value.translation_key == "intent_update_check"
+            if failure in ("changed", "unknown"):
+                assert client.transport.put.await_count == 1
+    client.scenarios.execute_command.assert_not_awaited()
+    client.transport.delete.assert_not_awaited()
+
+
+@pytest.mark.parametrize("bad", [None, {"id": "other", "steps": [], "is_active": False}])
+async def test_disabled_update_needs_recoverable_snapshot(bad):
+    """No mutation without a verified backup for the exact ID."""
+    service, coord = _build_service(list_response={"result": bad})
+    with pytest.raises(ServiceValidationError) as err:
+        await service.update_intent(
+            "sc-1", IntentSpec(name="Draft", phrases=["hello"], enabled=False)
+        )
+    assert err.value.translation_key == "intent_update_unavailable"
+    coord.client.transport.put.assert_not_awaited()

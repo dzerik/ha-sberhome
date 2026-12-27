@@ -8,8 +8,8 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from salute_client.exceptions import ApiError, SberError
 
-from ..aiosber.exceptions import ApiError, SberError
 from ._common import get_coordinator
 
 

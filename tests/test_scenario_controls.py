@@ -7,10 +7,10 @@ import httpx
 import pytest
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from salute_client.exceptions import ApiError
+from salute_client.home import SocketMessageDto
+from salute_client.home.dto.scenario import ScenarioDto
 
-from custom_components.sberhome.aiosber import SocketMessageDto
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
-from custom_components.sberhome.aiosber.exceptions import ApiError
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.coordinator import SberHomeCoordinator
 

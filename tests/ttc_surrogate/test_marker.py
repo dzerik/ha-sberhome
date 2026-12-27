@@ -1,6 +1,7 @@
 """TTC surrogate markers + non-collision с TTS."""
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
+from salute_client.home.dto.scenario import ScenarioDto
+
 from custom_components.sberhome.ttc_surrogate.marker import (
     build_marker,
     build_surrogate_name,

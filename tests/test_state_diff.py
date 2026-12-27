@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from custom_components.sberhome.state_diff import DiffCollector, StateDiff
+from custom_components.sberhome.monitoring.state_diff import DiffCollector, StateDiff
 
 
 def _attr(key: str, type_: str, **body) -> dict:

@@ -3,8 +3,8 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from salute_client.home.dto.scenario import ScenarioDto
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
 from custom_components.sberhome.ttc_surrogate.service import TtcSurrogateService
 
 
@@ -146,8 +146,8 @@ async def test_send_no_device_ids_raises():
 
 @pytest.mark.parametrize("status", [403, 404])
 async def test_send_transport_api_error_on_update_triggers_recreate(status):
-    """403/404 от транспорта aiosber (`ApiError`) — сценарий удалён: пересоздать и повторить."""
-    from custom_components.sberhome.aiosber.exceptions import ApiError
+    """403/404 от транспорта salute-client (`ApiError`) — сценарий удалён: пересоздать и повторить."""
+    from salute_client.exceptions import ApiError
 
     coord = _make_coord_with_home("home-1")
     coord.ttc_surrogates["home-1"] = "stale-sc-id"

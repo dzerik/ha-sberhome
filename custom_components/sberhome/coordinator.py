@@ -16,7 +16,6 @@ import contextlib
 import contextvars
 import dataclasses
 import inspect
-import math
 import time
 from collections.abc import Callable
 from datetime import timedelta
@@ -24,7 +23,6 @@ from typing import Any
 
 import httpx
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.const import STATE_OFF, STATE_ON, Platform
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -33,27 +31,40 @@ from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
+from salute_client.exceptions import ApiError as CoreApiError
+from salute_client.exceptions import AuthError as CoreAuthError
+from salute_client.exceptions import RateLimitError
+from salute_client.exceptions import SberError as CoreSberError
+from salute_client.home import (
+    SberClient,
+    SocketMessageDto,
+    StateCache,
+    Topic,
+    TopicRouter,
+    WebSocketClient,
+)
+from salute_client.home.api import (
+    DeviceAPI,
+    IndicatorAPI,
+    InventoryAPI,
+    ScenarioAPI,
+    StarosSettingsAPI,
+)
+from salute_client.home.auth import AuthManagerProtocol
+from salute_client.home.dto import AttributeValueDto, IndicatorColor, IndicatorColors
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.dto.scenario import ScenarioDto
+from salute_client.home.dto.settings import StarosDeviceDto
+from salute_client.home.dto.union import UnionDto
+from salute_client.home.transport import HttpTransport
+from salute_mapper.records import Pair, index_pairs
 
-from ._staros_redact import redact_staros_tree
-from ._ws_adapter import make_aiohttp_factory
-from .aiosber import SberClient, SocketMessageDto, StateCache, Topic, TopicRouter, WebSocketClient
-from .aiosber.api import DeviceAPI, IndicatorAPI, InventoryAPI, ScenarioAPI, StarosSettingsAPI
-from .aiosber.auth import AuthManagerProtocol
-from .aiosber.const import STAROS_SETTINGS_POLL_INTERVAL_SEC
-from .aiosber.dto import AttributeValueDto, IndicatorColor, IndicatorColors
-from .aiosber.dto.device import DeviceDto
-from .aiosber.dto.scenario import ScenarioDto
-from .aiosber.dto.settings import StarosDeviceDto
-from .aiosber.dto.union import UnionDto
-from .aiosber.exceptions import ApiError as CoreApiError
-from .aiosber.exceptions import AuthError as CoreAuthError
-from .aiosber.exceptions import RateLimitError
-from .aiosber.exceptions import SberError as CoreSberError
-from .aiosber.service.stereo import Pair, index_pairs
-from .aiosber.transport import HttpTransport
-from .api import SberAPI, async_init_ssl
-from .audio import SpeakerAudioManager
-from .command_tracker import CommandTracker
+from .adapters.entities import HaEntityData, map_device_to_entities
+from .adapters.staros import (
+    StarosSettingEntity,
+)
+from .audio.manager import SpeakerAudioManager
+from .audio.voice_commands import VoiceCommandService
 from .const import (
     CONF_COMMAND_TIMEOUT,
     CONF_DEVTOOLS_BUFFER_SIZE,
@@ -70,31 +81,24 @@ from .const import (
     WS_CONNECTED_SCAN_INTERVAL,
     entry_data_key,
 )
-from .identity import device_match_keys, resolve_enabled_ids, to_uids
-from .intent_dispatcher import (
+from .devices.identity import device_match_keys, resolve_enabled_ids, to_uids
+from .devices.registry_maintenance import prune_stale_devices, remove_unlinked_devices
+from .intents.dispatcher import (
     EVENT_SBERHOME_INTENT,  # noqa: F401 — re-export (тесты/панель импортируют отсюда)
     IntentDispatcher,
 )
 from .listeners import ListenerRegistry
-from .registry_maintenance import prune_stale_devices, remove_unlinked_devices
-from .sbermap import (
-    EQ_PRESET_MANUAL,
-    HaEntityData,
-    StarosSettingEntity,
-    build_staros_value,
-    build_synthetic_equalizer,
-    equalizer_preset_bands,
-    map_device_to_entities,
-    map_settings_screen_to_entities,
-    product_supports_equalizer,
-)
-from .schema_validator import ValidationCollector
+from .monitoring.schema_validator import ValidationCollector
+from .monitoring.state_diff import DiffCollector
+from .monitoring.ws_devtools import WsDevToolsRecorder
+from .runtime.api import SberAPI, async_init_ssl
+from .runtime.command_tracker import CommandTracker
+from .runtime.polling import RATE_LIMIT_MAX_BACKOFF_SEC, ThrottledPoll, rate_limit_delay
+from .runtime.staros import StarosSettings
+from .runtime.ws_adapter import make_aiohttp_factory
 from .settings import read_settings
-from .state_diff import DiffCollector
 from .ttc_surrogate import TtcSurrogateService
 from .tts_surrogate import TtsSurrogateService
-from .voice_commands import VoiceCommandService
-from .ws_devtools import WsDevToolsRecorder
 
 # Пауза между неуспешной командой и retry. 1 sec ловит большую часть
 # transient network glitches gateway'я без раздражающего пользователя
@@ -112,15 +116,6 @@ COMMAND_SWEEP_INTERVAL = timedelta(seconds=5)
 _INJECT_DIRECTION: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "sberhome_inject_direction", default=None
 )
-
-# Пауза после ответа 429 без заголовка Retry-After: облако ограничило частоту,
-# но не сказало, на сколько. Минута — не долбим облако штатным 30-секундным
-# интервалом и не пропадаем надолго.
-RATE_LIMIT_DEFAULT_BACKOFF_SEC = 60.0
-
-# Верхняя граница паузы по Retry-After: ошибочный заголовок («через неделю»)
-# не должен выключить опрос надолго.
-RATE_LIMIT_MAX_BACKOFF_SEC = 3600.0
 
 # Допуск на неточность планировщика HA: плановый опрос ставится на
 # ``int(loop.time()) + доля_секунды + интервал``, то есть может сработать почти
@@ -158,107 +153,12 @@ INDICATOR_POLL_INTERVAL_SEC = 3600
 # Категории, которые рассматриваются как «хабы» — для них дёргается
 # /devices/{id}/discovery. Sber-speaker (SberBoom Home) выступает как
 # Zigbee+Matter hub, intercom иногда несёт sub-streams.
-# Ответы, означающие «аккаунту этот эндпоинт недоступен»: опрос отключается
-# молча, это не сбой и не повод беспокоить пользователя.
-UNSUPPORTED_STATUS_CODES = frozenset({403, 404, 405, 501})
-
 HUB_CATEGORIES: frozenset[str] = frozenset({"hub", "sber_speaker", "intercom"})
 
 # Минимальный интервал между перечитками /v18-настроек, форсированными
 # gateway-WS push'ем колонки. Push'и приходят пачками (несколько attrs за раз),
 # поэтому дебаунсим, чтобы не дёргать REST-канал на каждый.
 STAROS_WS_TRIGGER_MIN_INTERVAL_SEC = 15
-
-# Окно после записи настройки колонки, в течение которого автоматические
-# перечитки /v18 пропускаются (сервер ещё отдаёт старое значение). Защита
-# optimistic-состояния от преждевременного затирания.
-STAROS_WRITE_COOLDOWN_SEC = 12
-
-
-class ThrottledPoll:
-    """Throttle-состояние одного best-effort polling-домена.
-
-    Общий паттерн для scenarios/OTA/discovery/indicator: не чаще
-    ``interval`` секунд; при исключении в action — disable до manual
-    refresh (``reset()``). Раньше это было 4 копии одинакового
-    if/try/except/finally в coordinator (~80 строк) — см. SOLID-аудит.
-    """
-
-    __slots__ = (
-        "disabled",
-        "interval",
-        "last_error",
-        "last_poll_at",
-        "name",
-        "retry_at",
-        "unsupported",
-    )
-
-    def __init__(self, interval: float, name: str) -> None:
-        self.interval = interval
-        self.name = name
-        self.disabled: bool = False
-        self.last_poll_at: float | None = None
-        # Почему отключён: «не поддерживается» (ответ 403/404/405/501 —
-        # аккаунту этот эндпоинт недоступен) — ожидаемо и не требует действий;
-        # любой другой сбой — повод показать пользователю.
-        self.unsupported: bool = False
-        self.last_error: str | None = None
-        # Не раньше этого момента (epoch seconds): облако ответило 429.
-        self.retry_at: float = 0.0
-
-    def due(self, now: float) -> bool:
-        """True если пора поллить (не disabled, интервал и пауза 429 прошли)."""
-        if self.disabled or now < self.retry_at:
-            return False
-        return self.last_poll_at is None or now - self.last_poll_at >= self.interval
-
-    def defer(self, now: float, delay: float) -> None:
-        """Отложить опрос на ``delay`` секунд от ``now`` (ответ 429), не отключая его."""
-        self.retry_at = now + delay
-
-    def reset(self) -> None:
-        """Manual refresh — снять disable-флаг."""
-        self.disabled = False
-        self.unsupported = False
-        self.last_error = None
-
-
-def _optimistic_staros_state(platform: Platform, value: Any) -> Any:
-    """HA-представление нового значения настройки колонки (optimistic)."""
-    if platform is Platform.SWITCH:
-        return STATE_ON if value else STATE_OFF
-    if platform is Platform.SELECT:
-        return str(value)
-    return value
-
-
-def _staros_access_denied(err: Exception) -> bool:
-    """True, если канал настроек колонок недоступен этому входу.
-
-    `AuthError` — токен не принят и после refresh; `ApiError(403)` — доступ
-    запрещён (транспорт не обновляет токен на 403). В обоих случаях
-    повторять опрос бессмысленно.
-    """
-    if isinstance(err, CoreAuthError):
-        return True
-    return isinstance(err, CoreApiError) and err.status_code == 403
-
-
-def _rate_limit_delay(retry_after: float | None) -> float:
-    """Пауза в секундах по ``RateLimitError.retry_after``: умолчание и верхняя граница."""
-    if retry_after is None:
-        return RATE_LIMIT_DEFAULT_BACKOFF_SEC
-    return min(max(retry_after, 0.0), RATE_LIMIT_MAX_BACKOFF_SEC)
-
-
-def _as_float(value: Any) -> float:
-    """Best-effort приведение к float (для полос эквалайзера)."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
 
 type SberHomeConfigEntry = ConfigEntry[SberHomeCoordinator]
 
@@ -355,9 +255,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # «один публичный фасад SberClient для 80% задач»).
         self._client: SberClient = SberClient(transport=transport)
         # StateCache — typed single source of truth (devices + groups + rooms).
-        # Alias на client.state — refresh() через aiosber наполняет её.
+        # Alias на client.state — refresh() через SDK наполняет её.
         self.state_cache: StateCache = self._client.state
-        # sbermap entities cache (rebuilt from state_cache after each refresh).
+        # Mapped entity cache (rebuilt from state_cache after each refresh).
         self.entities: dict[str, list[HaEntityData]] = {}
         self.stereo_pairs: dict[str, Pair] = {}
         self.stereo_bindings: dict[str, str] = {}
@@ -382,7 +282,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.diff_collector = DiffCollector(maxlen=buffer_size)
         # DevTools #5: schema validator — catches API drift by checking
         # every inbound reported_state against AttributeValueType enum
-        # + known AttrKey list.  Unknown keys and malformed type/value
+        # + Gateway and client keys. Unknown keys and malformed type/value
         # pairs surface as warnings instead of silently producing None
         # typed accessors.
         self.validation_collector = ValidationCollector(maxlen=buffer_size)
@@ -408,7 +308,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._home_variable_refresh_pending = False
         self._home_variable_refresh_shutdown = False
         # Throttle-состояния best-effort polling-доменов. Один общий
-        # паттерн (см. ThrottledPoll + _throttled_poll): не чаще interval,
+        # паттерн (см. ThrottledPoll.async_run): не чаще interval,
         # disable-on-error до manual refresh.
         self._scenarios_poll = ThrottledPoll(SCENARIO_POLL_INTERVAL_SEC, "Scenario")
         # OTA upgrades: device_id → upgrade_info dict из /inventory/ota-upgrades.
@@ -424,27 +324,10 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Не per-device, а одна настройка на аккаунт (как в приложении Сбер).
         self.indicator_colors: IndicatorColors | None = None
         self._indicator_poll = ThrottledPoll(INDICATOR_POLL_INTERVAL_SEC, "Indicator")
-        # Настройки умных колонок Сбера (server-driven UI). Отдельный
-        # канал/токен от gateway-устройств, поэтому свой api + кэш.
-        # Ключ кэша сущностей — serial колонки. Домен best-effort:
-        # ошибка poll'а не валит основной refresh; AuthError выключает
-        # домен целиком (SMS-вход не даёт нужный токен).
-        self._staros_api = staros_settings_api
-        self._equalizer_lock = asyncio.Lock()
-        self.staros_settings_entities: dict[str, list[StarosSettingEntity]] = {}
-        self.staros_devices: list[StarosDeviceDto] = []
-        self._staros_poll = ThrottledPoll(STAROS_SETTINGS_POLL_INTERVAL_SEC, "StarosSettings")
-        # Троттл для перечитки /v18 по gateway-WS push колонки: изменения режимов
-        # (детский/возрастной и т.п.) зеркалятся в gateway reported_state и
-        # приходят push'ем — по нему форсируем staros-опрос (не чаще, чтобы не
-        # штормить). Сам эквалайзер в gateway не зеркалится (только /v18).
+        self._staros = StarosSettings(
+            staros_settings_api, on_change=lambda: self._async_apply_push_data(self.data)
+        )
         self._staros_ws_trigger_at: float | None = None
-        # Cooldown после записи настройки колонки: сразу после команды сервер
-        # /v18 ещё какое-то время отдаёт СТАРОЕ значение, поэтому автоматические
-        # перечитки (WS-push, пассивный опрос) в этом окне пропускаются — иначе
-        # они затирают optimistic и тумблер «откатывается». Ручное «Обновить»
-        # cooldown игнорирует.
-        self._staros_write_cooldown_until: float = 0.0
         # Listener registry (v5.5.0): YAML-managed map Sber-events → HA events.
         # Заполняется в __init__.py:async_setup_entry из CONFIG_SCHEMA.
         # До setup'а — пустой registry, find_matching возвращает [].
@@ -527,9 +410,8 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         и WS endpoints. `client.state` — shared StateCache, идентичный
         `coordinator.state_cache`.
 
-        Lifecycle: shared httpx закрывается в async_shutdown через
-        `_shared_http.aclose()`. SberClient.aclose не вызываем, чтобы
-        избежать double-close.
+        Координатор владеет общим HTTP-клиентом и закрывает его в async_shutdown.
+        Транспорт SDK заимствует этот пул.
         """
         return self._client
 
@@ -644,7 +526,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._ota_poll,
             self._discover_poll,
             self._indicator_poll,
-            self._staros_poll,
+            self._staros.poll,
         )
 
     def background_poll_states(self) -> list[dict[str, Any]]:
@@ -667,14 +549,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def disabled_background_polls(self) -> list[str]:
         """Имена фоновых опросов, отключившихся после сбоя (не «не поддерживается»)."""
-        polls = (
-            self._scenarios_poll,
-            self._ota_poll,
-            self._discover_poll,
-            self._indicator_poll,
-            self._staros_poll,
-        )
-        return [poll.name for poll in polls if poll.disabled and not poll.unsupported]
+        return [
+            poll.name for poll in self._background_polls() if poll.disabled and not poll.unsupported
+        ]
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the SberHome API."""
@@ -695,7 +572,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.update_interval != desired_interval:
             self.update_interval = desired_interval
         try:
-            # Multi-home aware refresh через aiosber — 4 параллельных flat-list
+            # Multi-home aware refresh через SDK — 4 параллельных flat-list
             # запроса + naполняет state_cache, raw_devices, enums.
             await self.client.device_service.refresh()
             LOGGER.debug(
@@ -711,7 +588,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Возвращение связи одной записью INFO пишет
                 # _mark_poll_recovered — здесь без дубля.
                 LOGGER.debug("Облако Сбера сняло ограничение частоты запросов")
-            # Параллельно строим типизированные DTO + кэш sbermap-сущностей.
+            # Параллельно строим типизированные DTO + кэш сущностей.
             self._rebuild_entities_from_state_cache()
             # DevTools #1 state-diff: record per-device deltas for this
             # polling refresh too.  Most of the time polling brings
@@ -750,7 +627,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._maybe_poll_ota()
             await self._maybe_poll_discovery()
             await self._maybe_poll_indicator()
-            await self._maybe_poll_staros()
+            await self._staros.async_poll()
             self._notify_health_changed()
             # Adaptive polling: когда WS connected, ослабляем polling до
             # 10 мин — WS уже шлёт real-time `reported_state` push'ами.
@@ -760,7 +637,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             desired_interval = self._desired_update_interval()
             if self.update_interval != desired_interval:
                 self.update_interval = desired_interval
-        # Запросы идут через aiosber: его иерархия SberError →
+        # Запросы идут через SDK: его иерархия SberError →
         # AuthError/NetworkError/ApiError. Без явного перехвата транзиентная
         # DNS-икота (`[Errno -3] Try again`) утекала бы как «Unexpected error
         # fetching data» ERROR+traceback (issue #35).
@@ -860,7 +737,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Returns:
             Длительность паузы в секундах.
         """
-        delay = _rate_limit_delay(retry_after)
+        delay = rate_limit_delay(retry_after)
         self._rate_limited_until = time.monotonic() + delay
         if not self._rate_limit_episode:
             self._rate_limit_episode = True
@@ -942,7 +819,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not getattr(self, "selection_migration_pending", False):
             return
         try:
-            from .selection_migration import async_migrate_selection
+            from .devices.selection_migration import async_migrate_selection
 
             if await async_migrate_selection(self.hass, self.config_entry, self):
                 self.selection_migration_pending = False
@@ -1003,40 +880,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Shortcut к SberClient.scenarios."""
         return self.client.scenarios
 
-    async def _throttled_poll(self, poll: ThrottledPoll, action: Callable[[], Any]) -> None:
-        """Generic best-effort poll: не чаще ``poll.interval``, disable-on-error.
-
-        Схлопывает 4 бывшие копии одинакового if/try/except/finally
-        (scenarios / OTA / discovery / indicator). Ответ 429 — не сбой
-        эндпоинта: опрос не отключается, а откладывается по Retry-After.
-        """
-        now = time.time()
-        if not poll.due(now):
-            return
-        try:
-            await action()
-        except RateLimitError as err:
-            delay = _rate_limit_delay(err.retry_after)
-            LOGGER.debug("%s polling rate limited — retry in %.0f s", poll.name, delay)
-            poll.defer(now, delay)
-        except Exception as err:
-            LOGGER.debug(
-                "%s polling failed — disabling until manual refresh",
-                poll.name,
-                exc_info=True,
-            )
-            poll.disabled = True
-            poll.unsupported = (
-                isinstance(err, CoreApiError)
-                and getattr(err, "status_code", None) in UNSUPPORTED_STATUS_CODES
-            )
-            poll.last_error = f"{type(err).__name__}: {err}"[:300]
-        finally:
-            poll.last_poll_at = now
-
     async def _maybe_poll_scenarios(self) -> None:
         """Throttled poll сценариев + at_home переменной."""
-        await self._throttled_poll(self._scenarios_poll, self._refresh_scenarios)
+        await self._scenarios_poll.async_run(self._refresh_scenarios)
 
     async def _ensure_homes(self) -> None:
         """Обновить инвентарь домов; ошибка сохраняет предыдущий снимок.
@@ -1051,9 +897,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             return
         self.homes = [
-            {"id": h.id, "name": (getattr(h, "name", None) or h.id)}
-            for h in homes
-            if getattr(h, "id", None)
+            {"id": home_id, "name": getattr(home, "name", None) or home_id}
+            for home in homes
+            if (home_id := getattr(home, "id", None))
         ]
         home_ids = {home["id"] for home in self.homes}
         self.at_home = {hid: value for hid, value in self.at_home.items() if hid in home_ids}
@@ -1110,7 +956,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.client.inventory
 
     async def _maybe_poll_ota(self) -> None:
-        await self._throttled_poll(self._ota_poll, self._refresh_ota)
+        await self._ota_poll.async_run(self._refresh_ota)
 
     async def _refresh_ota(self) -> None:
         self.ota_upgrades = await self._inventory_api().list_ota_upgrades()
@@ -1131,10 +977,10 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _hub_device_ids(self) -> list[str]:
         """Список device_id, для которых стоит дёргать /discovery.
 
-        Отбирается по sbermap-resolve_category. Включает только
+        Отбирается по категории Gateway. Включает только
         категории из HUB_CATEGORIES.
         """
-        from .sbermap import resolve_device_category
+        from salute_mapper.gateway_entities import resolve_device_category
 
         result: list[str] = []
         for dev_id, dto in self.state_cache.get_all_devices().items():
@@ -1144,7 +990,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return result
 
     async def _maybe_poll_discovery(self) -> None:
-        await self._throttled_poll(self._discover_poll, self._refresh_discovery)
+        await self._discover_poll.async_run(self._refresh_discovery)
 
     async def _refresh_discovery(self) -> None:
         """Per-hub /discovery. Ошибки отдельных устройств скипаются
@@ -1156,10 +1002,10 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 info = await api.discover(dev_id)
             except CoreApiError as err:
                 # 405 Method Not Allowed = endpoint не поддерживает GET на этом
-                # аккаунте/прошивке. Пробрасываем — _throttled_poll отключит
+                # аккаунте/прошивке. Пробрасываем — ThrottledPoll отключит
                 # discovery-poll, чтобы не спамить hourly-tracebacks (issue #35).
                 # 429 — тоже пробрасываем: остальные хабы под ограничением
-                # получат тот же отказ, а _throttled_poll отложит опрос.
+                # получат тот же отказ, а ThrottledPoll отложит опрос.
                 if err.status_code == 405 or isinstance(err, RateLimitError):
                     raise
                 LOGGER.debug("Discovery failed for %s — skipping", dev_id, exc_info=True)
@@ -1178,7 +1024,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.client.indicator
 
     async def _maybe_poll_indicator(self) -> None:
-        await self._throttled_poll(self._indicator_poll, self._refresh_indicator)
+        await self._indicator_poll.async_run(self._refresh_indicator)
 
     async def _refresh_indicator(self) -> None:
         self.indicator_colors = await self._indicator_api().get()
@@ -1206,192 +1052,34 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------
     # Настройки умных колонок Сбера (server-driven settings)
     # ------------------------------------------------------------------
-    async def _maybe_poll_staros(self) -> None:
-        """Throttled best-effort poll настроек колонок.
+    @property
+    def staros_devices(self) -> list[StarosDeviceDto]:
+        return self._staros.devices
 
-        В отличие от прочих доменов, `AuthError` (и 403) не просто отключает
-        throttle до ручного refresh, а насовсем гасит домен
-        (``_staros_api = None``): для SMS-входа нужного токена нет, и
-        повторные попытки бессмысленны. Основной refresh при этом не падает.
-        """
-        if self._staros_api is None:
-            return
-        now = time.time()
-        if not self._staros_poll.due(now):
-            return
-        # Не перечитываем сразу после записи — сервер ещё отдаёт старое значение.
-        if now < self._staros_write_cooldown_until:
-            return
-        try:
-            await self._refresh_staros()
-        except RateLimitError as err:
-            self._staros_poll.defer(now, _rate_limit_delay(err.retry_after))
-            LOGGER.debug("Staros settings polling rate limited", exc_info=True)
-        except Exception as err:
-            if _staros_access_denied(err):
-                LOGGER.warning(
-                    "Настройки колонок недоступны для этого входа — отключаю домен: %s",
-                    err,
-                )
-                self._staros_api = None
-            else:
-                LOGGER.debug("Staros settings polling failed", exc_info=True)
-        finally:
-            self._staros_poll.last_poll_at = now
+    @property
+    def staros_settings_entities(self) -> dict[str, list[StarosSettingEntity]]:
+        return self._staros.entities
 
     async def async_refresh_staros(self, *, respect_cooldown: bool = False) -> bool:
-        """Немедленно перечитать настройки колонок (мимо интервала опроса).
-
-        Нужно, чтобы правки, сделанные в приложении Сбера, подтягивались по
-        кнопке «Обновить»/HA-action, а не ждали интервала. ``respect_cooldown``
-        (для автоматических путей — WS-push) пропускает перечитку в окне сразу
-        после записи, чтобы не затереть optimistic старым значением сервера.
-        Возвращает True, если опрос выполнен (домен доступен).
-        """
-        if self._staros_api is None:
-            return False
-        if respect_cooldown and time.time() < self._staros_write_cooldown_until:
-            return False
-        try:
-            await self._refresh_staros()
-        except Exception as err:
-            if _staros_access_denied(err):
-                LOGGER.warning(
-                    "Настройки колонок недоступны для этого входа — отключаю домен: %s",
-                    err,
-                )
-                self._staros_api = None
-            else:
-                LOGGER.debug("Staros settings force-refresh failed", exc_info=True)
-            return False
-        else:
-            self._staros_poll.last_poll_at = time.time()
-            self._async_apply_push_data(self.data)
-            return True
+        return await self._staros.async_refresh(respect_cooldown=respect_cooldown)
 
     async def async_dump_staros_raw(self, serial: str | None = None) -> list[dict[str, Any]]:
-        """Сырые /v18-деревья настроек колонок — для диагностического дампа.
-
-        Живой запрос к каналу настроек: возвращает исходный JSON экрана
-        (с раскрытыми подэкранами) по каждой колонке, чтобы по нему строить
-        поддержку новых моделей и тест-фикстуры. `serial` ограничивает одной
-        колонкой. Пустой список — канал настроек недоступен (SMS-вход/reauth).
-        """
-        api = self._staros_api
-        if api is None:
-            return []
-        out: list[dict[str, Any]] = []
-        for dev in self.staros_devices:
-            if serial and dev.serial_number != serial:
-                continue
-            try:
-                tree = await api.get_settings_raw_deep(dev.product, dev.serial_number)
-            except Exception as err:  # noqa: BLE001 — диагностика: не роняем весь дамп
-                tree = {"error": f"{type(err).__name__}: {err}"}
-            # Дамп предназначен для приложения к issue: вычищаем идентификаторы
-            # устройства/сети из дерева и не отдаём реальный serial (псевдоним).
-            out.append(
-                {
-                    "serial": f"device-{len(out) + 1}",
-                    "product": dev.product,
-                    "name": dev.name,
-                    "tree": redact_staros_tree(tree),
-                }
-            )
-        return out
-
-    async def _refresh_staros(self) -> None:
-        """Загрузить устройства + экраны настроек, перемапить в сущности."""
-        api = self._staros_api
-        if api is None:
-            return
-        devices = await api.list_devices()
-        self.staros_devices = devices
-        new_entities: dict[str, list[StarosSettingEntity]] = {}
-        for dev in devices:
-            product = dev.product
-            serial = dev.serial_number
-            if not product or not serial:
-                continue
-            screen = await api.get_settings_deep(product, serial)
-            entities = (
-                map_settings_screen_to_entities(screen, product, serial)
-                if screen is not None
-                else []
-            )
-            # Аудио-эквалайзер сервер отдаёт в дереве не для всех прошивок, хотя
-            # запись поддерживается. Если узла нет, а колонка его поддерживает —
-            # синтезируем набор с известной структурой, перенося полосы с прошлого
-            # опроса (реального read у канала нет, состояние optimistic).
-            has_eq = any(e.eq_group for e in entities)
-            if not has_eq and product_supports_equalizer(product):
-                entities.extend(self._synthetic_equalizer_entities(product, serial))
-            if screen is None and not entities:
-                continue
-            new_entities[serial] = entities
-        self.staros_settings_entities = new_entities
-
-    def _synthetic_equalizer_entities(self, product: str, serial: str) -> list[StarosSettingEntity]:
-        """Синтетический эквалайзер, сохраняя полосы/enabled с прошлого опроса."""
-        prev = self.staros_settings_entities.get(serial, [])
-        # A previous manual edit or a restore is more accurate than reconstructing
-        # the user's curve from the currently displayed factory preset.
-        known = [s for s in prev if s.product == product and s.eq_group == "equalizer"]
-        if any(s.eq_user_bands for s in known):
-            return known
-        bands: list[float] = []
-        enabled = True
-        for e in sorted(
-            (x for x in prev if x.eq_role == "band" and x.eq_band_index is not None),
-            key=lambda x: x.eq_band_index,
-        ):
-            bands.append(_as_float(e.state))
-        for e in prev:
-            if e.eq_role == "enabled":
-                enabled = e.state == STATE_ON
-        return build_synthetic_equalizer(
-            product,
-            serial,
-            enabled=enabled,
-            bands=bands or None,
-        )
+        return await self._staros.async_dump_raw(serial)
 
     async def async_set_staros_setting(
-        self,
-        serial: str,
-        product: str,
-        node_id: str,
-        node_type: str,
-        value: Any,
+        self, serial: str, product: str, node_id: str, node_type: str, value: Any
     ) -> None:
-        """Записать одну настройку колонки + optimistic update.
-
-        Следующий poll подтвердит реальное состояние. HA-value приводится к
-        wire-типу через `build_staros_value`.
-        """
-        if self._staros_api is None:
-            return
-        # Эквалайзер — особый случай: запись любой из его сущностей (enabled /
-        # пресет / полоса) шлёт весь объект целиком, собранный из текущих
-        # состояний набора.
-        if node_type == "EQUALIZER":
-            # Every edit rewrites the full curve. Build it after the previous edit commits.
-            async with self._equalizer_lock:
-                await self._write_staros_equalizer(serial, product, node_id, value)
-            return
-        await self._staros_api.set_setting(
-            product, serial, node_id, node_type, build_staros_value(node_type, value)
+        await self._staros.async_set(
+            serial, product, node_id, node_type, value, pair_id=self._stereo_pair_id
         )
-        self._staros_write_cooldown_until = time.time() + STAROS_WRITE_COOLDOWN_SEC
-        entities = self.staros_settings_entities.get(serial)
-        if entities:
-            self.staros_settings_entities[serial] = [
-                dataclasses.replace(ent, state=_optimistic_staros_state(ent.platform, value))
-                if ent.node_id == node_id
-                else ent
-                for ent in entities
-            ]
-        self._async_apply_push_data(self.data)
+
+    def _stereo_pair_id(self, serial: str) -> str | None:
+        """Identify the physical pair currently bound to this unique StarOS serial."""
+        parents = [uid for uid, dto in self.devices.items() if dto.serial_number == serial]
+        if len(parents) != 1:
+            return None
+        pair = self.stereo_pairs.get(parents[0])
+        return pair.pair_id if pair and pair.status == "confirmed" else None
 
     async def async_restore_staros_equalizer(
         self,
@@ -1401,147 +1089,13 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         levels: list[float],
         expected: list[float],
     ) -> None:
-        """Restore one compatible personal curve, without any intermediate writes."""
-        async with self._equalizer_lock:
-            specs = [
-                s for s in self.staros_settings_entities.get(serial, []) if s.eq_group == group
-            ]
-            selector = next((s for s in specs if s.eq_role == "preset"), None)
-            bands = sorted(
-                (s for s in specs if s.eq_role == "band"), key=lambda s: s.eq_band_index or 0
-            )
-            if (
-                self._staros_api is None
-                or selector is None
-                or not levels
-                or len(bands) != len(levels)
-                or frequencies != [s.eq_frequency for s in bands]
-                or tuple(expected) != (selector.eq_user_bands or tuple(s.state for s in bands))
-            ):
-                raise ValueError("Equalizer settings changed")
-            if selector.product.lower() == "stereopair":
-                parents = [uid for uid, dto in self.devices.items() if dto.serial_number == serial]
-                if (
-                    len(parents) != 1
-                    or parents[0] not in self.stereo_pairs
-                    or not self.stereo_pairs[parents[0]].pair_id
-                ):
-                    raise ValueError("Stereo pair changed")
-            for index, (band, level) in enumerate(zip(bands, levels, strict=True)):
-                low, high, step = band.min_value, band.max_value, band.step
-                if (
-                    band.eq_band_index != index
-                    or isinstance(level, bool)
-                    or not math.isfinite(level)
-                    or low is None
-                    or high is None
-                    or not low <= level <= high
-                    or not step
-                    or step < 0
-                    or not math.isclose((level - low) / step, round((level - low) / step))
-                ):
-                    raise ValueError("Invalid equalizer level")
-            await self._write_staros_equalizer(
-                serial, selector.product, selector.node_id, EQ_PRESET_MANUAL, restore=tuple(levels)
-            )
-
-    async def _write_staros_equalizer(
-        self,
-        serial: str,
-        product: str,
-        node_id: str,
-        value: Any,
-        *,
-        restore: tuple[float, ...] | None = None,
-    ) -> None:
-        """Собрать полный объект эквалайзера из состояний набора + записать.
-
-        Сервер принимает эквалайзер только целиком
-        (``{enabled, activePreset, user:[полосы]}``), поэтому при изменении
-        одной сущности читаем текущие состояния всех сущностей группы
-        (``eq_group``), патчим изменённое поле и шлём объект.
-        """
-        if self._staros_api is None:
-            return
-        entities = self.staros_settings_entities.get(serial) or []
-        changed = next((e for e in entities if e.node_id == node_id), None)
-        if changed is None or changed.eq_group is None:
-            return
-        group = [e for e in entities if e.eq_group == changed.eq_group]
-
-        enabled = False
-        preset: str | None = None
-        presets: dict[str, tuple[float, ...]] = {}
-        user_bands: tuple[float, ...] | None = None
-        bands: dict[int, float] = {}
-        for e in group:
-            if e.eq_role == "enabled":
-                enabled = e.state == STATE_ON
-            elif e.eq_role == "preset":
-                preset = e.state
-                presets = e.eq_presets or {}
-                user_bands = e.eq_user_bands
-            elif e.eq_role == "band" and e.eq_band_index is not None:
-                bands[e.eq_band_index] = _as_float(e.state)
-
-        if changed.eq_role == "enabled":
-            enabled = bool(value)
-        elif changed.eq_role == "preset":
-            preset = str(value)
-            if preset == EQ_PRESET_MANUAL:
-                if restore is not None:
-                    user_bands = restore
-                preset_bands = user_bands
-            else:
-                preset_bands = presets.get(preset) or equalizer_preset_bands(preset)
-            if preset_bands is not None:
-                for i in list(bands):
-                    if i < len(preset_bands):
-                        bands[i] = preset_bands[i]
-        elif changed.eq_role == "band" and changed.eq_band_index is not None:
-            bands[changed.eq_band_index] = _as_float(value)
-            # Ручная правка полосы сбрасывает пресет в пользовательский режим.
-            preset = EQ_PRESET_MANUAL
-
-        # A manual edit starts from the displayed curve. Switching presets or
-        # toggling EQ must send the stored personal curve back unchanged.
-        displayed = tuple(bands[i] for i in sorted(bands))
-        if changed.eq_role == "band":
-            user_bands = displayed
-        # На сервер пресет уходит как строковый ключ; «Вручную» → "user".
-        server_preset = "user" if preset in (None, EQ_PRESET_MANUAL) else preset
-        body: dict[str, Any] = {
-            "enabled": enabled,
-            "activePreset": server_preset,
-            "user": list(user_bands if user_bands is not None else displayed),
-        }
-        await self._staros_api.set_setting(product, serial, changed.eq_group, "EQUALIZER", body)
-        self._staros_write_cooldown_until = time.time() + STAROS_WRITE_COOLDOWN_SEC
-
-        # Optimistic-патч всего набора: сервер применяет эквалайзер целиком,
-        # поэтому и локально обновляем все сущности группы (enabled/пресет/полосы),
-        # а не только изменённую. Иначе, например, выбор пресета менял бы селект,
-        # но полосы оставались бы старыми до следующего опроса (час).
-        display_preset = preset if preset is not None else EQ_PRESET_MANUAL
-        eq_enabled_state = STATE_ON if enabled else STATE_OFF
-
-        def _patched(e: StarosSettingEntity) -> StarosSettingEntity:
-            if e.eq_group != changed.eq_group:
-                return e
-            if e.eq_role == "enabled":
-                return dataclasses.replace(e, state=eq_enabled_state)
-            if e.eq_role == "preset":
-                return dataclasses.replace(e, state=display_preset, eq_user_bands=user_bands)
-            if e.eq_role == "band" and e.eq_band_index in bands:
-                return dataclasses.replace(e, state=bands[e.eq_band_index])
-            return e
-
-        self.staros_settings_entities[serial] = [_patched(e) for e in entities]
-        self._async_apply_push_data(self.data)
+        await self._staros.async_restore_equalizer(
+            serial, group, frequencies, levels, expected, pair_id=self._stereo_pair_id
+        )
 
     def has_staros_settings(self) -> bool:
         """Доступен ли домен настроек колонок (есть рабочий api)."""
-        return self._staros_api is not None
+        return self._staros.available
 
     def staros_speaker_present(self) -> bool:
         """Есть ли среди устройств колонка Сбера.
@@ -1549,7 +1103,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Определяется по существующей классификации категорий
         (``sber_speaker``), плюс по продукту устройств канала настроек.
         """
-        from .sbermap import resolve_device_category
+        from salute_mapper.gateway_entities import resolve_device_category
 
         for dto in self.state_cache.get_all_devices().values():
             if resolve_device_category(dto) == "sber_speaker":
@@ -1589,7 +1143,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         device_id: str,
         attrs: list[AttributeValueDto],
     ) -> None:
-        """Отправить команду через aiosber с 1 retry на NetworkError.
+        """Отправить команду через SDK с 1 retry на NetworkError.
 
         Один проброшенный network glitch — норма (Sber gateway периодически
         режет соединение). Поэтому делаем один retry с задержкой
@@ -1600,7 +1154,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         Optimistic patch state_cache.desired_state делает сам DeviceService.
         """
-        from .aiosber.exceptions import NetworkError
+        from salute_client.exceptions import NetworkError
 
         try:
             await self.client.device_service.set_state(device_id, attrs)
@@ -1774,15 +1328,18 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # WebSocket integration — real-time push updates
     # ------------------------------------------------------------------
     def _start_ws_task(self) -> None:
-        """Запустить WebSocket subscription task в background."""
+        """Запустить подписку WebSocket с резервным опросом при ошибке."""
+        subscription = self._run_ws()
         try:
             self._ws_task = self.hass.async_create_background_task(
-                self._run_ws(),
-                name=f"{DOMAIN}_ws_subscriber",
+                subscription, name=f"{DOMAIN}_ws_subscriber"
             )
-            LOGGER.debug("WebSocket subscription task scheduled")
-        except Exception:  # pragma: no cover — defensive
+        except Exception:
+            subscription.close()
+            self._ws_task = None
             LOGGER.exception("Failed to schedule WS task — polling-only mode")
+        else:
+            LOGGER.debug("WebSocket subscription task scheduled")
         self.intent_dispatcher.start_poller()
 
     async def _run_ws(self) -> None:
@@ -1947,6 +1504,12 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Из dict разбор всегда даёт объект; без распознанных полей у него нет
         # темы, и ниже это отражается как ``handled=False``.
         msg = SocketMessageDto.from_dict(payload) or SocketMessageDto()
+        # Newer HA versions log listener failures without propagating them to DevTools.
+        # Reject malformed integer values before they can poison the live cache.
+        if msg.state and msg.state.reported_state:
+            for attribute in msg.state.reported_state:
+                if attribute.integer_value is not None:
+                    int(attribute.integer_value)
         topic = msg.topic
         device_id = msg.target_device_id
         direction = "replay" if mark_replay else "in"
@@ -2020,7 +1583,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Push DEVICE_STATE → точечный patch DTO + entities + notify (PR #11).
 
         Если в payload есть device_id — точечный patch через
-        `sbermap.apply_reported_state` без HTTP. Если device_id отсутствует или
+        `state_cache.patch_device_state` без HTTP. Если device_id отсутствует или
         устройство ещё не загружено — fallback на полный refresh.
         """
         if msg.state is None or not msg.state.reported_state:
@@ -2106,9 +1669,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _maybe_trigger_staros_from_push(self, dto: DeviceDto) -> None:
         """Если push пришёл от колонки — форсировать перечитку /v18 (throttled)."""
-        if self._staros_api is None:
+        if not self._staros.available:
             return
-        from .sbermap import resolve_device_category
+        from salute_mapper.gateway_entities import resolve_device_category
 
         if resolve_device_category(dto) != "sber_speaker":
             return

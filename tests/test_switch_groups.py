@@ -6,18 +6,18 @@ from dataclasses import replace as _replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-from custom_components.sberhome.aiosber.dto import (
+from salute_client.home.dto import (
     AttributeValueDto,
     AttributeValueType,
     DeviceDto,
 )
-from custom_components.sberhome.aiosber.dto.union import (
+from salute_client.home.dto.union import (
     UnionDto,
     UnionType,
 )
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
-from custom_components.sberhome.switch_groups import SberGroupSwitch
+from salute_client.home.service.state_cache import StateCache
+
+from custom_components.sberhome.devices.switch_groups import SberGroupSwitch
 
 
 def _dev(id_: str, *, online: bool = True, on: bool | None = None) -> DeviceDto:

@@ -16,8 +16,8 @@ import ast
 import pathlib
 
 import pytest
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.const import CONF_ENABLED_DEVICE_IDS
 
 COMPONENT = pathlib.Path("custom_components/sberhome")

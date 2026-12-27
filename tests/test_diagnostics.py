@@ -15,7 +15,7 @@ from .conftest import MOCK_DEVICE_LIGHT, MOCK_TOKEN
 
 @pytest.mark.asyncio
 async def test_diagnostics_output():
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
+    from salute_client.home.dto.device import DeviceDto
 
     mock_coordinator = MagicMock()
     dto = DeviceDto.from_dict(MOCK_DEVICE_LIGHT)
@@ -144,10 +144,10 @@ async def test_diagnostics_redacts_tokens_inside_scenarios():
 @pytest.mark.asyncio
 async def test_diagnostics_carries_recent_devtools_data():
     """Файл диагностики пригоден для баг-репорта без скриншотов DevTools."""
-    from custom_components.sberhome.command_tracker import CommandTracker
-    from custom_components.sberhome.schema_validator import ValidationCollector
-    from custom_components.sberhome.state_diff import DiffCollector
-    from custom_components.sberhome.ws_devtools import WsDevToolsRecorder
+    from custom_components.sberhome.monitoring.schema_validator import ValidationCollector
+    from custom_components.sberhome.monitoring.state_diff import DiffCollector
+    from custom_components.sberhome.monitoring.ws_devtools import WsDevToolsRecorder
+    from custom_components.sberhome.runtime.command_tracker import CommandTracker
 
     recorder = WsDevToolsRecorder(maxlen=500)
     for i in range(150):

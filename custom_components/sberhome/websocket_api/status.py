@@ -10,8 +10,8 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from ..conflict import detect_conflicts
-from ..health import compute_health
+from ..monitoring.conflict import detect_conflicts
+from ..monitoring.health import compute_health
 from ..repairs import collect_health_inputs
 from ._common import get_config_entry, get_coordinator
 
@@ -76,7 +76,7 @@ def ws_get_status(
         connection.send_error(msg["id"], "not_loaded", "Integration not loaded")
         return
 
-    # Tokens живут в HomeAPI.AuthManager (после перехода на aiosber 2.6.0).
+    # Tokens живут в HomeAPI.AuthManager (после перехода на SDK 2.6.0).
     # Два разных типа auth-flow: OAuth (AuthManager) — два токена sberid+companion;
     # SMS-OTP (CsafrontAuthManager) — единый smart_home_token. getattr-доступ,
     # чтобы status не падал AttributeError при отсутствующих полях.

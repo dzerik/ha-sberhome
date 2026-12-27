@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.const import STATE_ON, Platform
+from salute_client.exceptions import AuthError
 
-from custom_components.sberhome.aiosber.exceptions import AuthError
-from custom_components.sberhome.sbermap import StarosSettingEntity
+from custom_components.sberhome.adapters.staros import StarosSettingEntity
 from custom_components.sberhome.websocket_api.staros import (
     ws_staros_dump,
     ws_staros_list,

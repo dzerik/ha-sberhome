@@ -1,4 +1,4 @@
-"""Tests for SberHome fan platform — sbermap-driven (PR #6 + bidirectional PR #9).
+"""Tests for SberHome fan platform.
 
 Проверяем:
 - создание entities из coordinator.entities (Platform.FAN);
@@ -15,11 +15,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.const import STATE_OFF, Platform
+from salute_client.home.dto import AttributeValueDto
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
+from custom_components.sberhome.adapters.entities import HaEntityData
 from custom_components.sberhome.fan import SberSbermapFan, async_setup_entry
-from custom_components.sberhome.sbermap import HaEntityData
 
 from .conftest import build_coordinator_caches
 
@@ -185,6 +185,14 @@ class TestCommands:
         coord.async_send_device_state.assert_awaited_once_with(
             "fan_1", [AttributeValueDto.of_bool("on_off", True)]
         )
+
+    @pytest.mark.asyncio
+    async def test_unavailable_command_is_rejected_before_delivery(self, coord, entity):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with pytest.raises(HomeAssistantError):
+            await entity.async_turn_on(preset_mode="auto")
+        coord.async_send_device_state.assert_not_awaited()
 
     async def test_turn_on_with_preset_mode(self, coord, entity):
         """turn_on с preset_mode шлёт on_off + hvac_air_flow_power одной командой."""

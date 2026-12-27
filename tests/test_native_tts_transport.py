@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.sberhome.audio import AudioError
+from custom_components.sberhome.audio.manager import AudioError
 
 from .test_audio_runtime import audio_setup  # noqa: F401
 
@@ -69,7 +69,7 @@ async def test_native_speech_closed_owner_sends_nothing(native_audio_setup):
 async def test_speech_manager_uses_selected_shared_factory(native_audio_setup, monkeypatch, voice):
     from contextlib import asynccontextmanager
 
-    from custom_components.sberhome import voice_coexistence
+    from custom_components.sberhome.audio import voice_coexistence
 
     manager, _, _, _, _ = native_audio_setup
     delivered = []
@@ -126,11 +126,12 @@ async def test_real_native_session_checks_shared_peer_before_jwt(
     from contextlib import asynccontextmanager
     from dataclasses import replace
 
-    from custom_components.sberhome import voice_coexistence
-    from custom_components.sberhome.aiosber.sbercast import wire
+    from salute_client.cast import wire
 
-    from .aiosber.sbercast.test_backend import SOURCE
-    from .aiosber.sbercast.test_session import Harness
+    from custom_components.sberhome.audio import voice_coexistence
+
+    from .salute_client.sbercast.test_backend import SOURCE
+    from .salute_client.sbercast.test_session import Harness
 
     manager, _, backend, _, _ = native_audio_setup
     harness = Harness()

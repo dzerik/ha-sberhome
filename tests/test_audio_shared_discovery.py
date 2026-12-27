@@ -10,7 +10,7 @@ import pytest
 import zeroconf.asyncio
 from homeassistant.components import zeroconf as ha_zeroconf
 
-from custom_components.sberhome.audio import async_resolve_speaker
+from custom_components.sberhome.audio.manager import async_resolve_speaker
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["success", "cancel"])

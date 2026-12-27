@@ -27,11 +27,14 @@ GitHub предложит шаблон при создании issue:
 ```bash
 git clone https://github.com/dzerik/ha-sberhome.git
 cd ha-sberhome
-python3.12 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements_test.txt
-pip install -e .
+python -m pip install -c .github/workflows/constraints-ha-2026.2.3.txt -r requirements_test.txt -e .
+python -m pip check
 ```
+
+Для Python 3.14 используйте `.github/workflows/constraints.txt` вместо
+`constraints-ha-2026.2.3.txt`, как в матрице CI.
 
 ## Тесты
 
@@ -66,7 +69,7 @@ ruff format --check custom_components/sberhome tests
 ```
 
 Конфигурация — `pyproject.toml`:
-- target Python: 3.12+
+- target Python: 3.13+
 - line length: 100
 - rules: E, F, W, I, UP, B, SIM
 
@@ -75,7 +78,7 @@ ruff format --check custom_components/sberhome tests
 ## Типы
 
 ```bash
-pip install mypy==2.3.1   # та же версия, что в .github/workflows/constraints.txt
+python -m pip install -c .github/workflows/constraints.txt mypy
 mypy custom_components/sberhome
 ```
 
@@ -86,28 +89,116 @@ CI требует чистый прогон. Модули с ошибками, �
 
 ## Архитектура
 
-Перед нетривиальной правкой прочитай [`CLAUDE.md`](CLAUDE.md) —
-там описана архитектурная парадигма (hexagonal split на standalone
-`aiosber/` core и тонкий HA-адаптер). Ключевые правила:
+В корне `custom_components/sberhome/` находятся точки входа Home Assistant,
+модули платформ из `PLATFORMS`, общие настройки и метаданные. Добавляй
+внутренние модули в пакет, который отвечает за соответствующую задачу.
 
-1. **`aiosber/` НЕ импортирует ничего из HA** — `homeassistant.*`,
-   `voluptuous`, `aiohttp` запрещены. CI это проверяет.
-2. **`aiosber/` без глобального state** — всё через инстансы и DI.
-3. **DTO — pure dataclasses без бизнес-логики.**
-4. **HA-адаптер тонкий** — только склейка + перевод исключений
-   + интеграция в HA-lifecycle.
+| Пакет | Назначение |
+|---|---|
+| `auth/` | Страница входа, обработчики авторизации и хранение токенов в записи HA |
+| `devices/` | Идентификация, источники устройств, миграция выбора, работа с реестром и специальные сущности |
+| `audio/` | Воспроизведение, голосовые команды, TTS и стереопары |
+| `adapters/` | Преобразования между маппером и типами HA, локализованные названия атрибутов |
+| `intents/`, `listeners/` | Обработка событий, сопоставление и синхронизация сценариев |
+| `monitoring/` | Проверка состояния, диагностика, удаление чувствительных данных из отчётов и сообщения для Repairs |
+| `runtime/` | Подключение клиента, сервисы, настройки YAML, опрос облака и работа с настройками StarOS |
+| `websocket_api/` | Команды пользовательской панели |
+
+`__init__.py` управляет жизненным циклом записи и экспортирует `CONFIG_SCHEMA`.
+Обработчики сервисов регистрируются в `runtime/services.py` при запуске
+интеграции. Загрузку и повторное применение YAML обслуживает `runtime/yaml_config.py`.
+Координатор публикует обновления HA. Расписание фоновых запросов и поведение
+после ответа 429 определены в `runtime/polling.py`. Кэш настроек колонок,
+задержка перед повторным опросом и блокировка эквалайзера принадлежат
+`StarosSettings` в `runtime/staros.py`. Каждый экземпляр относится к одной
+записи интеграции.
+
+`tests/test_integration_layout.py` проверяет состав корня и направление импортов.
+Пакеты `runtime/`, `auth/`, `monitoring/` и `adapters/` могут ссылаться на
+типы координатора под `TYPE_CHECKING`. При выполнении они получают нужные
+данные и функции от вызывающего кода. Загрузчики `auth/view.py` и
+`adapters/attr_labels.py` читают свои ресурсы из той же папки.
+
+Клиент, справочник C2C, маппер и редактор сценариев устанавливаются из PyPI.
+В составе интеграции остаётся `_salute_diagnostics/`. Меняй исходники библиотек
+в их проектах. Клиент `salute-client` работает независимо от Home Assistant,
+`voluptuous` и `aiohttp`. DTO хранят данные, экземпляры клиента владеют
+состоянием, а адаптеры связывают их с жизненным циклом HA.
+
+### Обновление клиента
+
+Home Assistant устанавливает `salute-client` из PyPI. В рабочем окружении
+разработчика пакет устанавливается вместе с проектом через `python -m pip install -e .`.
+Код библиотеки и её модульные тесты находятся в [репозитории клиента](https://github.com/dzerik/salute-client).
+
+Перед сменой версии сверьте требования SberHome и SBoom. Home Assistant
+использует одно окружение для обеих интеграций. Обновите версию в
+`custom_components/sberhome/manifest.json`, `pyproject.toml` и `examples/README.md`.
+Проверьте явные зависимости транспорта и аудио в манифесте. Переустановите
+проект, запустите `python -m pip check` и полный набор тестов. Проверьте также
+SBoom отдельно и совместную работу обеих интеграций с одной версией клиента.
+
+### Обновление маппера
+
+Логика Gateway и расчёт идентификатора стереопары находятся в `salute-mapper`.
+Перед обновлением сверьте версию маппера с SBoom и MQTT Bridge, а версию
+`salute-c2c-spec` с требованиями маппера. Для каждого пакета укажите одинаковую
+версию в `custom_components/sberhome/manifest.json` и `pyproject.toml`.
+Из корня SberHome выполните
+
+```bash
+python -m pip install -e .
+python -m pip check
+python -m pytest --no-cov tests/test_wheel_delivery.py tests/adapters/
+```
+
+### Обновление редактора сценариев
+
+Модели, условия, расписания, реестр действий и сборка документов находятся
+в `salute-scenarios`. Запросы к облаку, шаблоны, YAML и события остаются
+в `intents/`. Закрепите опубликованную версию в манифесте и `pyproject.toml`.
+Из корня SberHome выполните
+
+```bash
+python -m pip install -e .
+python -m pip check
+python -m pytest --no-cov tests/test_wheel_delivery.py tests/intents/
+```
+
+Для проверки обновления используйте тестовые сценарии в `tests/intents/`.
+Сравните схему панели и исходный документ после сохранения правок.
+
+### Обновление диагностики
+
+Журнал состояний, наблюдение за командами, проверка полей Gateway и оценка правил
+находятся в `salute-diagnostics`. Адаптер `monitoring/schema_validator.py` передаёт
+ключи маппера, типы клиента и сообщения панели. В интеграции остаются подготовка
+фактов, правила устройства, настройки и WebSocket. После сборки wheel выполните из корня интеграции
+
+```bash
+wheel=../salute-diagnostics/dist/salute_diagnostics-0.3.0-py3-none-any.whl
+python ../salute-diagnostics/scripts/sync_integrations.py "$wheel" --home .
+python ../salute-diagnostics/scripts/sync_integrations.py "$wheel" --home . --check
+```
 
 ## Добавление нового устройства
 
 1. Найди `image_set_type` Sber'а в логах или в SberStack → Диагностика → Дом → Отладка.
-2. Маппинг `image_set_type → category` в `sbermap/spec/ha_mapping.py:IMAGE_TYPE_TO_CATEGORY`.
-3. Если категории ещё нет — добавь спецификацию features
-   в `sbermap/transform/category_specs.py` и `feature_specs.py`.
-4. Платформенные модули (`sensor.py`, `binary_sensor.py`, `switch.py`,
-   `number.py`, `select.py`) — generic, читают реестр. Нетривиальные
-   платформы (`light`, `climate`, `cover`, `fan`, `humidifier`,
-   `media_player`, `vacuum`) имеют свои per-category ветки.
-5. Добавь хотя бы один тест на новую категорию.
+2. В библиотеке `salute-mapper` добавь правило распознавания в `categories.py`.
+   В `gateway_registry.py` задай основную сущность в `CATEGORIES`, дополнительные
+   сущности в `FEATURES` и преобразования атрибутов в `ATTRIBUTES`.
+3. Поведение задают профили Gateway. Список сущностей строит `gateway_entities.py`,
+   показания объединяет `gateway_state.py`, команды формирует `gateway_commands.py`.
+   Настройки колонок читает `staros.py`. Команды и восстановление эквалайзера
+   формирует `equalizer.py`. Блокировка, сверка пары и вызов API остаются в HA.
+4. Для локальной проверки установи собранный wheel маппера в тестовое окружение.
+   После публикации [обнови зависимости интеграции](#обновление-маппера).
+5. В интеграции `adapters/entities.py` связывает описание сущности с типами HA,
+   `adapters/platforms.py` отвечает за единицы измерения и состояние климата,
+   `adapters/commands.py` подставляет конструкторы DTO облачного клиента,
+   `adapters/staros.py` адаптирует настройки колонок.
+6. Проверь новую категорию в библиотеке и добавь проверку результата в `tests/adapters/`.
+   Для уже поддерживаемых устройств проверь идентификаторы и параметры сущностей.
 
 ## Планирование сложных изменений
 

@@ -1,4 +1,4 @@
-"""Support for SberHome number entities — sbermap-driven (PR #7 + PR #9)."""
+"""Support for SberHome number entities."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
+from .adapters.staros import StarosSettingEntity
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
+from .devices.staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 from .entity import SberBaseEntity
-from .sbermap import HaEntityData, StarosSettingEntity, build_number_command
-from .staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -76,7 +78,7 @@ class SberSbermapNumber(SberBaseEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         await self._async_send_attrs(
-            build_number_command(
+            commands.number(
                 device_id=self._device_id,
                 key=self._state_key,
                 value=value,

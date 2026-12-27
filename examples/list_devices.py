@@ -13,11 +13,11 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from getpass import getpass
 
 import httpx
-
-from aiosber import SberClient
-from aiosber.auth import (
+from salute_client.home import SberClient
+from salute_client.home.auth import (
     PkceParams,
     build_authorize_url,
     exchange_code_for_tokens,
@@ -35,7 +35,7 @@ async def main() -> int:
     print("После логина браузер покажет ошибку — это нормально. Скопируйте URL")
     print("из адресной строки (он начинается с companionapp://) и вставьте сюда:")
     print("=" * 80)
-    redirect_url = input("Redirect URL: ").strip()
+    redirect_url = getpass("Redirect URL: ").strip()
 
     try:
         code = extract_code_from_redirect(redirect_url, expected_state=pkce.state)
@@ -54,7 +54,7 @@ async def main() -> int:
         for d in devices:
             online = d.reported_value("online")
             print(
-                f"  {d.id[:8]}…  {(d.name or '?'):<30}  "
+                f"  {(d.id or '?')[:8]}…  {(d.display_name or '?'):<30}  "
                 f"{(d.image_set_type or '?'):<25}  online={online}"
             )
     finally:

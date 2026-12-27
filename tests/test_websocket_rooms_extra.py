@@ -147,7 +147,8 @@ class TestRefreshOta:
 # get_groups — кастомные группы для панели
 # ---------------------------------------------------------------------------
 
-from custom_components.sberhome.aiosber.dto.union import UnionType  # noqa: E402
+from salute_client.home.dto.union import UnionType  # noqa: E402
+
 from custom_components.sberhome.websocket_api.rooms import ws_get_groups  # noqa: E402
 
 

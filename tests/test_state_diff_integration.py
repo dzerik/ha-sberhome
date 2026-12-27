@@ -11,15 +11,15 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from salute_client.home import SocketMessageDto
+from salute_client.home.auth import AuthManager
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.dto.state import AttributeValueDto, StateDto
+from salute_client.home.dto.values import AttributeValueType
+from salute_client.home.transport import HttpTransport
 
-from custom_components.sberhome.aiosber import SocketMessageDto
-from custom_components.sberhome.aiosber.auth import AuthManager
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.dto.state import AttributeValueDto, StateDto
-from custom_components.sberhome.aiosber.dto.values import AttributeValueType
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
 
 
 @pytest.fixture

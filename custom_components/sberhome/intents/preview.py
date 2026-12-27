@@ -5,10 +5,11 @@ from __future__ import annotations
 import operator
 from typing import Any
 
-from ..aiosber.dto.device import DeviceDto
+from salute_client.home.dto.device import DeviceDto
+from salute_scenarios.conditions import MAX_CONDITION_DEPTH
+from salute_scenarios.spec import IntentSpec
+
 from ..listeners import EventMeta, ListenerRegistry
-from .conditions import MAX_CONDITION_DEPTH
-from .spec import IntentSpec
 
 _COMPARISONS = {
     "EQUAL": operator.eq,

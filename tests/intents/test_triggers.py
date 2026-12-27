@@ -11,16 +11,15 @@ import json
 from pathlib import Path
 
 import pytest
-
-from custom_components.sberhome.intents.encoder import (
+from salute_scenarios.encoder import (
     _build_condition,
     _collect_triggers,
     decode_scenario,
     encode_scenario,
 )
-from custom_components.sberhome.intents.registry import get_action
-from custom_components.sberhome.intents.schedules import ScheduleError
-from custom_components.sberhome.intents.spec import (
+from salute_scenarios.registry import get_action
+from salute_scenarios.schedules import ScheduleError
+from salute_scenarios.spec import (
     IntentSpec,
     IntentTrigger,
 )
@@ -518,13 +517,13 @@ class TestDeviceCommandInvert:
 
 class TestSchemaDict:
     def test_new_actions_present(self):
-        from custom_components.sberhome.intents.registry import schema_dict
+        from salute_scenarios.registry import schema_dict
 
         types = {a["type"] for a in schema_dict()}
         assert {"speaker_text", "scenario_status", "sms"} <= types
 
     def test_speaker_text_fields(self):
-        from custom_components.sberhome.intents.registry import schema_dict
+        from salute_scenarios.registry import schema_dict
 
         st = next(a for a in schema_dict() if a["type"] == "speaker_text")
         keys = {f["key"] for f in st["fields"]}

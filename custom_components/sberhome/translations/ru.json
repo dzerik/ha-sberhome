@@ -283,6 +283,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "sub_pairing": {
+        "name": "Идёт добавление устройства"
+      },
       "stereo_online": {
         "name": "Подключение"
       },
@@ -599,6 +602,9 @@
     "rate_limited": {
       "message": "Облако Сбера ограничило частоту запросов. Повторите через минуту."
     },
+    "equalizer_changed": {
+      "message": "Не удалось применить настройки эквалайзера. Обновите настройки колонок и проверьте состав стереопары и уровни полос."
+    },
     "command_rejected": {
       "message": "Облако Сбера отклонило команду как некорректную (HTTP {status}). Проверьте значение, которое пытаетесь установить."
     },
@@ -640,6 +646,15 @@
     },
     "no_speakers_in_home": {
       "message": "В доме «{home}» нет колонок Sber. Добавьте SberBoom, Portal или Satellite в этот дом в приложении «Салют!»."
+    },
+    "intent_update_restored": {
+      "message": "Changes were not saved. The original scenario was verified in the cloud. You can try saving again."
+    },
+    "intent_update_check": {
+      "message": "The save could not be verified. The scenario may be active. Check it in Salute before editing again."
+    },
+    "intent_update_unavailable": {
+      "message": "Could not read the original scenario. No changes were sent."
     },
     "message_template_error": {
       "message": "Не удалось обработать шаблон в тексте: {error}"

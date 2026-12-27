@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from custom_components.sberhome.api import async_init_ssl
+from custom_components.sberhome.runtime.api import async_init_ssl
 
 from ..fake_cloud import device
 

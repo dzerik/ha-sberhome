@@ -1,8 +1,14 @@
 [project]
 name = "ha-sberhome"
-version = "7.0.2b1"
+version = "7.1.0b32"
 description = "Home Assistant integration for Sber smart home (Салют)"
 requires-python = ">=3.13"
+dependencies = [
+    "salute-c2c-spec==0.2.5",
+    "salute-client[audio,cast,home]==0.4.7",
+    "salute-mapper==1.4.2",
+    "salute-scenarios==0.2.3",
+]
 license = "MIT"
 license-files = ["LICENSE"]
 
@@ -46,28 +52,16 @@ warn_unused_configs = true
 # префикса custom_components, у него нет __init__.py).
 [[tool.mypy.overrides]]
 module = [
-    "sberhome",  # __init__.py
-    "sberhome.aiosber.dto.devices.covers",
-    "sberhome.aiosber.dto.devices.electric",
-    "sberhome.aiosber.dto.settings",
-    "sberhome.aiosber.service.state_cache",
     "sberhome.binary_sensor",
     "sberhome.button",
     "sberhome.config_flow",
-    "sberhome.coordinator",
     "sberhome.event",
     "sberhome.intents.marker",
     "sberhome.intents.reconciler",
     "sberhome.light",
     "sberhome.notify",
-    "sberhome.sbermap.transform.category_specs",
-    "sberhome.sbermap.transform.feature_codecs",
-    "sberhome.sbermap.transform.feature_specs",
-    "sberhome.sbermap.transform.staros_settings",
     "sberhome.settings",
-    "sberhome.state_diff",
     "sberhome.switch",
-    "sberhome.switch_groups",
     "sberhome.websocket_api.rooms",
     "sberhome.websocket_api.ttc_surrogate",
     "sberhome.websocket_api.tts_surrogate",

@@ -9,14 +9,13 @@ from __future__ import annotations
 from copy import deepcopy
 
 import pytest
-
-from custom_components.sberhome.intents.encoder import (
+from salute_scenarios.encoder import (
     DEFAULT_IMAGE,
     DEFAULT_TIMEZONE,
     decode_scenario,
     encode_scenario,
 )
-from custom_components.sberhome.intents.spec import IntentAction, IntentSpec
+from salute_scenarios.spec import IntentAction, IntentSpec
 
 
 @pytest.mark.parametrize(

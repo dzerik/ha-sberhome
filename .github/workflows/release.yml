@@ -61,6 +61,9 @@ jobs:
         with:
           inputs: sberhome.zip
 
+      - name: Include release notes
+        run: cp ".github/notes/$GITHUB_REF_NAME.md" release-notes.md
+
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -68,6 +71,7 @@ jobs:
           path: |
             sberhome.zip
             sberhome.zip.sigstore.json
+            release-notes.md
           if-no-files-found: error
           retention-days: 1
 
@@ -111,13 +115,13 @@ jobs:
         run: |
           flags=()
           if [ "$PRERELEASE" = "true" ]; then
-            flags+=(--prerelease)
+            flags+=(--prerelease --latest=false)
           fi
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
+            --title "SberHome ${GITHUB_REF_NAME#v}" \
+            --notes-file release-notes.md \
             "${flags[@]}" \
             sberhome.zip \
             sberhome.zip.sigstore.json

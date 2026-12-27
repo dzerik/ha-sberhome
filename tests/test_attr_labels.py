@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.sberhome import attr_labels
-from custom_components.sberhome.attr_labels import (
+from custom_components.sberhome.adapters import attr_labels
+from custom_components.sberhome.adapters.attr_labels import (
     SUPPORTED_LANGS,
     _labels_for,
     async_load_attr_labels,

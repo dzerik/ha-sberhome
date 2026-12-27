@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yarl import URL
 
-from ..api import async_init_ssl
+from ..runtime.api import async_init_ssl
 from ._common import get_coordinator
 
 _CDN = URL("https://img.iot.sberdevices.ru")

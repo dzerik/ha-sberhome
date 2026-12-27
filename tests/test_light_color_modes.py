@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import pytest
 from homeassistant.components.light import ColorMode, valid_supported_color_modes
+from salute_mapper.gateway_light import LightConfig
 
 from custom_components.sberhome.light import SberLightEntity
-from custom_components.sberhome.sbermap.transform.lights import LightConfig
 
 
 def _modes_for(config: LightConfig) -> set[ColorMode]:

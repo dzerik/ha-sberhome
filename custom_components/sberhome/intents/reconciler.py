@@ -36,9 +36,10 @@ import logging
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from ..aiosber.dto.union import UnionDto
+from salute_client.home.dto.union import UnionDto
+from salute_scenarios.spec import IntentSpec
+
 from .marker import build_description, parse_slug_from_description
-from .spec import IntentSpec
 
 if TYPE_CHECKING:
     from .service import IntentService

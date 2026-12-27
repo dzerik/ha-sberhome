@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from salute_client.home.auth import CompanionTokens
 
-from custom_components.sberhome._ha_token_store import (
+from custom_components.sberhome.auth.token_store import (
     CONF_COMPANION_TOKENS,
     HATokenStore,
 )
-from custom_components.sberhome.aiosber.auth import CompanionTokens
 
 
 @pytest.fixture
@@ -157,7 +157,7 @@ async def test_save_sberid_updates_entry_data_token(
     между рестартами HA, и интеграция падает в reauth при следующем
     запросе к Sber.
     """
-    from custom_components.sberhome.aiosber.auth import SberIdTokens
+    from salute_client.home.auth import SberIdTokens
 
     tokens = SberIdTokens(
         access_token="NEW_ACCESS",
@@ -178,7 +178,7 @@ async def test_save_sberid_preserves_other_fields(
 ) -> None:
     """save_sberid не должен затирать посторонние ключи entry.data
     (например, companion_tokens или будущие conf-ключи)."""
-    from custom_components.sberhome.aiosber.auth import SberIdTokens
+    from salute_client.home.auth import SberIdTokens
 
     mock_entry.data = {
         "token": {"access_token": "old"},

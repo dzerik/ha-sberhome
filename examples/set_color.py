@@ -1,24 +1,13 @@
 #!/usr/bin/env python3
-"""CLI пример: изменить цвет лампы.
-
-Использует уже сохранённый companion-токен (для quick start без OAuth flow).
-В реальном приложении токен брать из persistent storage.
-
-Использование:
-
-    python examples/set_color.py <companion_token> <device_id> <hue> <saturation> <brightness>
-
-Пример:
-
-    python examples/set_color.py "eyJ..." "abc-123" 240 100 80
-"""
+"""Изменить цвет лампы. Запуск python examples/set_color.py DEVICE_ID H S B."""
 
 from __future__ import annotations
 
 import asyncio
 import sys
+from getpass import getpass
 
-from aiosber import (
+from salute_client.home import (
     AttributeValueDto,
     AttrKey,
     ColorValue,
@@ -26,9 +15,7 @@ from aiosber import (
 )
 
 
-async def main(
-    token: str, device_id: str, hue: int, saturation: int, brightness: int
-) -> int:
+async def main(token: str, device_id: str, hue: int, saturation: int, brightness: int) -> int:
     client = await SberClient.from_companion_token(token)
     try:
         color = ColorValue(hue=hue, saturation=saturation, brightness=brightness)
@@ -46,17 +33,17 @@ async def main(
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 6:
+    if len(sys.argv) != 5:
         print(__doc__)
         sys.exit(2)
     sys.exit(
         asyncio.run(
             main(
-                token=sys.argv[1],
-                device_id=sys.argv[2],
-                hue=int(sys.argv[3]),
-                saturation=int(sys.argv[4]),
-                brightness=int(sys.argv[5]),
+                token=getpass("Companion token > "),
+                device_id=sys.argv[1],
+                hue=int(sys.argv[2]),
+                saturation=int(sys.argv[3]),
+                brightness=int(sys.argv[4]),
             )
         )
     )

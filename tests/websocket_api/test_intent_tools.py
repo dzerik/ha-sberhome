@@ -214,7 +214,10 @@ async def test_journal_filters_and_orders_home_events(panel, fake_cloud, setup_s
     assert [row["trigger_type"] for row in result["history"]] == [None, "PHRASES"]
     assert [row["home_id"] for row in result["history"]] == ["home-1", "home-1"]
     assert result["intents"][0]["last_fired_at"] == "2026-09-01T09:30:01-01:00"
-    assert result["intents"][0]["raw_extras"] == {"timezone": "Asia/Omsk"}
+    assert result["intents"][0]["raw_extras"] == {
+        "timezone": "Asia/Omsk",
+        "_source_id": "morning",
+    }
 
 
 async def test_scenario_events_discovered_after_save_and_renamed_in_place(
@@ -280,11 +283,12 @@ async def test_duplicate_keeps_unknown_tasks_and_creates_disabled_copy(coord, pa
     ("actual", "reference", "match"), [("50", "50", True), ("50", "wrong", None)]
 )
 def test_preview_compares_wire_int64_values(actual, reference, match):
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
-    from custom_components.sberhome.aiosber.dto.enums import AttributeValueType
-    from custom_components.sberhome.aiosber.dto.values import AttributeValueDto
+    from salute_client.home.dto.device import DeviceDto
+    from salute_client.home.dto.enums import AttributeValueType
+    from salute_client.home.dto.values import AttributeValueDto
+    from salute_scenarios.spec import IntentSpec, IntentTrigger
+
     from custom_components.sberhome.intents.preview import preview_intent
-    from custom_components.sberhome.intents.spec import IntentSpec, IntentTrigger
     from custom_components.sberhome.listeners import ListenerRegistry
 
     lamp = DeviceDto(

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.sberhome.audio import AudioError
+from custom_components.sberhome.audio.manager import AudioError
 from custom_components.sberhome.websocket_api import _common, async_setup_websocket_api
 
 from .websocket_api.conftest import Panel

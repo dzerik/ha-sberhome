@@ -11,8 +11,8 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.websocket_api.enabled import (
     ws_set_enabled,
     ws_toggle_device,

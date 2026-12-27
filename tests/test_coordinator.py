@@ -2,28 +2,28 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
-
-from custom_components.sberhome.aiosber import SocketMessageDto
-from custom_components.sberhome.aiosber.auth import AuthManager
-from custom_components.sberhome.aiosber.dto.devman import DevmanDto
-from custom_components.sberhome.aiosber.dto.state import (
-    AttributeValueDto,
-    StateDto,
-)
-from custom_components.sberhome.aiosber.exceptions import (
+from salute_client.exceptions import (
     AuthError,
     NetworkError,
     RateLimitError,
 )
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
+from salute_client.home import SocketMessageDto
+from salute_client.home.auth import AuthManager
+from salute_client.home.dto.devman import DevmanDto
+from salute_client.home.dto.state import (
+    AttributeValueDto,
+    StateDto,
+)
+from salute_client.home.transport import HttpTransport
+
 from custom_components.sberhome.const import PRUNE_MIN_CONSECUTIVE_MISSES
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
 
 
 @pytest.fixture
@@ -47,9 +47,9 @@ def mock_auth_manager():
 @pytest.fixture
 def mock_client(mock_devices):
     """SberClient mock для refresh-path."""
-    from custom_components.sberhome.aiosber import SberClient
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
-    from custom_components.sberhome.aiosber.service.state_cache import StateCache
+    from salute_client.home import SberClient
+    from salute_client.home.dto.device import DeviceDto
+    from salute_client.home.service.state_cache import StateCache
 
     client = AsyncMock(spec=SberClient)
     state = StateCache()
@@ -72,6 +72,8 @@ def mock_hass():
     hass = MagicMock()
     hass.data = {}
     hass.loop = AsyncMock()
+    # This fixture records scheduled refreshes without running an HA event loop.
+    hass.async_create_task.side_effect = lambda coro: coro.close()
     return hass
 
 
@@ -108,12 +110,12 @@ def coordinator(
     coord._ws_task = MagicMock()
     coord._ws_task.done = MagicMock(return_value=False)
     coord._ws_client = None
-    # StateCache + sbermap entities cache. shared между coordinator и client.
+    # StateCache + Mapped entity cache. shared между coordinator и client.
     coord.state_cache = mock_client.state
     coord.entities = {}
     # PR #11 stats для panel. WS-log живёт в WsDevToolsRecorder;
     # last_ws_message_at/ws_message_count — read-only properties поверх него.
-    from custom_components.sberhome.ws_devtools import WsDevToolsRecorder
+    from custom_components.sberhome.monitoring.ws_devtools import WsDevToolsRecorder
 
     coord.last_polling_at = None
     coord.polling_count = 0
@@ -122,9 +124,9 @@ def coordinator(
     coord._ws_log = coord.ws_devtools.log
     # Phase 4 (DevTools) — collectors are real objects so observe_*
     # calls don't blow up; mock would need spec'd interfaces.
-    from custom_components.sberhome.command_tracker import CommandTracker
-    from custom_components.sberhome.schema_validator import ValidationCollector
-    from custom_components.sberhome.state_diff import DiffCollector
+    from custom_components.sberhome.monitoring.schema_validator import ValidationCollector
+    from custom_components.sberhome.monitoring.state_diff import DiffCollector
+    from custom_components.sberhome.runtime.command_tracker import CommandTracker
 
     coord.diff_collector = DiffCollector(maxlen=10)
     coord.command_tracker = CommandTracker(maxlen=10, command_timeout=10.0)
@@ -132,7 +134,7 @@ def coordinator(
     # Sber scenarios + at_home (PR-feat/extended-api-coverage).
     # ThrottledPoll-объекты создаём явно (fixture идёт через __new__, минуя
     # __init__). disabled=True — skip фоновых poll'ов в unit-тестах.
-    from custom_components.sberhome.coordinator import ThrottledPoll
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     coord.scenarios = []
     coord.at_home = None
@@ -148,16 +150,68 @@ def coordinator(
     coord._indicator_poll = ThrottledPoll(3600, "Indicator")
     coord._indicator_poll.disabled = True
     # Домен настроек колонок — по умолчанию отключён в unit-тестах.
-    coord._staros_api = None
-    coord.staros_settings_entities = {}
-    coord.staros_devices = []
-    coord._staros_poll = ThrottledPoll(3600, "StarosSettings")
-    coord._staros_poll.disabled = True
+    from custom_components.sberhome.runtime.staros import StarosSettings
+
+    coord._staros = StarosSettings(None, on_change=MagicMock())
+    coord._staros.poll.disabled = True
+    coord._staros_ws_trigger_at = None
     # Voice-intent dispatcher — вынесен в intent_dispatcher.py (SOLID);
     # coordinator держит инстанс и делегирует, тесты dispatcher'а — в
     # tests/test_intent_dispatcher.py.
     coord.intent_dispatcher = MagicMock()
     return coord
+
+
+async def test_pending_selection_survives_failed_migration_until_success(coordinator):
+    coordinator.selection_migration_pending = True
+    with patch(
+        "custom_components.sberhome.devices.selection_migration.async_migrate_selection",
+        side_effect=[NetworkError("lost"), False, True],
+    ) as migrate:
+        for pending in (True, True, False, False):
+            assert isinstance(await coordinator._async_update_data(), dict)
+            assert coordinator.selection_migration_pending is pending
+
+    assert (
+        migrate.await_args_list
+        == [call(coordinator.hass, coordinator.config_entry, coordinator)] * 3
+    )
+
+
+async def test_command_retries_transient_client_network_error(coordinator, mock_client):
+    from custom_components.sberhome.coordinator import COMMAND_RETRY_DELAY
+
+    attrs = [AttributeValueDto(key="on_off", bool_value=True)]
+    send = mock_client.device_service.set_state = AsyncMock(
+        side_effect=[NetworkError("lost"), None]
+    )
+    with patch(
+        "custom_components.sberhome.coordinator.asyncio.sleep", new_callable=AsyncMock
+    ) as wait:
+        await coordinator.async_send_device_state("device", attrs)
+
+    wait.assert_awaited_once_with(COMMAND_RETRY_DELAY)
+    assert send.await_args_list == [call("device", attrs), call("device", attrs)]
+
+
+async def test_command_propagates_second_network_error(coordinator, mock_client, monkeypatch):
+    monkeypatch.setattr("custom_components.sberhome.coordinator.COMMAND_RETRY_DELAY", 0)
+    send = mock_client.device_service.set_state = AsyncMock(
+        side_effect=[NetworkError("first"), NetworkError("second")]
+    )
+    with pytest.raises(NetworkError, match="second"):
+        await coordinator.async_send_device_state(
+            "device", [AttributeValueDto(key="on_off", bool_value=True)]
+        )
+    assert send.await_count == 2
+
+
+async def test_command_does_not_retry_auth_error(coordinator, mock_client):
+    send = mock_client.device_service.set_state = AsyncMock(side_effect=AuthError("expired"))
+    attrs = [AttributeValueDto(key="on_off", bool_value=True)]
+    with pytest.raises(AuthError, match="expired"):
+        await coordinator.async_send_device_state("device", attrs)
+    send.assert_awaited_once_with("device", attrs)
 
 
 @pytest.mark.asyncio
@@ -226,7 +280,6 @@ async def test_on_ws_device_state_unknown_id_falls_back_to_refresh(coordinator):
             timestamp="2026-04-15T00:00:00Z",
         ),
     )
-    coordinator.hass.async_create_task = MagicMock()
     coordinator.state_cache._devices = {}  # empty — device unknown
 
     await coordinator._on_ws_device_state(msg)
@@ -259,8 +312,8 @@ async def test_hidden_member_push_updates_selected_stereo_parent(coordinator):
 @pytest.mark.asyncio
 async def test_on_ws_device_state_direct_patch(coordinator):
     """device_id известен → точечный patch DTO + entities, БЕЗ refresh (PR #11)."""
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
-    from custom_components.sberhome.aiosber.dto.values import (
+    from salute_client.home.dto.device import DeviceDto
+    from salute_client.home.dto.values import (
         AttributeValueType,
     )
 
@@ -278,7 +331,6 @@ async def test_on_ws_device_state_direct_patch(coordinator):
     coordinator.state_cache._devices = {"dev-1": dto}
     coordinator.entities = {}
     coordinator._async_apply_push_data = MagicMock()
-    coordinator.hass.async_create_task = MagicMock()
 
     msg = SocketMessageDto(
         state=StateDto(
@@ -309,7 +361,6 @@ async def test_on_ws_device_state_direct_patch(coordinator):
 @pytest.mark.asyncio
 async def test_on_ws_device_state_ignores_none_state(coordinator):
     msg = SocketMessageDto(state=None)
-    coordinator.hass.async_create_task = MagicMock()
     await coordinator._on_ws_device_state(msg)
     coordinator.hass.async_create_task.assert_not_called()
 
@@ -317,7 +368,6 @@ async def test_on_ws_device_state_ignores_none_state(coordinator):
 @pytest.mark.asyncio
 async def test_on_ws_device_state_ignores_empty_reported_state(coordinator):
     msg = SocketMessageDto(state=StateDto(reported_state=[], timestamp=None))
-    coordinator.hass.async_create_task = MagicMock()
     await coordinator._on_ws_device_state(msg)
     coordinator.hass.async_create_task.assert_not_called()
 
@@ -350,7 +400,8 @@ def test_start_ws_task_creates_background_task(coordinator):
 
     coordinator._start_ws_task()
 
-    assert coordinator.hass.async_create_background_task.call_count == 1
+    coordinator.hass.async_create_background_task.assert_called_once()
+    coordinator.hass.async_create_background_task.call_args.args[0].close()
     assert coordinator._ws_task is fake_task
     coordinator.intent_dispatcher.start_poller.assert_called_once()
 
@@ -365,6 +416,10 @@ def test_start_ws_task_swallows_exception(coordinator):
 
     coordinator._start_ws_task()  # не должно бросить
 
+    from inspect import CORO_CLOSED, getcoroutinestate
+
+    subscription = coordinator.hass.async_create_background_task.call_args.args[0]
+    assert getcoroutinestate(subscription) == CORO_CLOSED
     assert coordinator._ws_task is None
     # poller стартует независимо (сам глотает свои ошибки).
     coordinator.intent_dispatcher.start_poller.assert_called_once()
@@ -515,7 +570,7 @@ async def test_update_data_restores_user_interval_after_429(coordinator):
 @pytest.mark.asyncio
 async def test_update_data_populates_devices_and_entities(coordinator, mock_client):
     """После refresh coordinator.devices содержит DeviceDto, entities — HaEntityData."""
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
+    from salute_client.home.dto.device import DeviceDto
 
     # mock_client.state уже наполнен в fixture через update_from_flat(mock_devices).
     # device_service.refresh — noop в моке, state остаётся pre-populated.
@@ -533,7 +588,7 @@ async def test_update_data_populates_devices_and_entities(coordinator, mock_clie
 @pytest.mark.asyncio
 async def test_update_data_with_unknown_image_yields_empty_entities(coordinator, mock_client):
     """Категория unknown → entities=[] но devices DTO всё равно есть."""
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
+    from salute_client.home.dto.device import DeviceDto
 
     raw = {
         "id": "alien-1",
@@ -594,9 +649,8 @@ def test_record_command_marks_outbound(coordinator):
 async def test_on_ws_other_topic_logs_but_does_not_patch(coordinator):
     """Unknown topic (напр. SCENARIO_WIDGETS) — просто логируем с payload=msg.to_dict(),
     без patch state_cache / fire event / request_refresh."""
-    from custom_components.sberhome.aiosber.dto.scenario import ScenarioWidgetDto
+    from salute_client.home.dto.scenario import ScenarioWidgetDto
 
-    coordinator.hass.async_create_task = MagicMock()
     coordinator.state_cache.patch_device_state = MagicMock()
 
     msg = SocketMessageDto(scenario_widget=ScenarioWidgetDto())
@@ -656,15 +710,13 @@ async def test_update_data_switches_to_long_interval_when_ws_connected(coordinat
 @pytest.mark.asyncio
 async def test_group_state_push_triggers_listeners_update(coordinator):
     """GROUP_STATE WS push дёргает async_update_listeners (для group-switches)."""
-    from custom_components.sberhome.aiosber import SocketMessageDto
+    from salute_client.home import SocketMessageDto
 
     msg = MagicMock(spec=SocketMessageDto)
     msg.topic = MagicMock(value="group_state")
     msg.to_dict = MagicMock(return_value={})
     msg.target_device_id = "grp-1"
     msg.group_state = None
-
-    coordinator.hass.async_create_task = MagicMock()
 
     with patch.object(coordinator, "async_update_listeners") as mock_update:
         await coordinator._on_ws_group_state(msg)
@@ -873,7 +925,7 @@ def test_disabled_background_polls_are_listed(coordinator):
         coordinator._ota_poll,
         coordinator._discover_poll,
         coordinator._indicator_poll,
-        coordinator._staros_poll,
+        coordinator._staros.poll,
     ):
         poll.disabled = False
     assert coordinator.disabled_background_polls() == []
@@ -900,15 +952,16 @@ async def test_health_hook_runs_after_failed_and_successful_updates(coordinator,
 @pytest.mark.asyncio
 async def test_unsupported_endpoint_is_not_reported_as_a_failure(coordinator):
     """405/404/403 — аккаунт не поддерживает опрос; это не сбой и не повод чинить."""
-    from custom_components.sberhome.aiosber.exceptions import ApiError as CoreApiError
-    from custom_components.sberhome.coordinator import ThrottledPoll
+    from salute_client.exceptions import ApiError as CoreApiError
+
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     poll = ThrottledPoll(3600, "Discovery")
 
     async def unsupported():
         raise CoreApiError(405, "Method Not Allowed")
 
-    await coordinator._throttled_poll(poll, unsupported)
+    await poll.async_run(unsupported)
     assert poll.disabled is True
     assert poll.unsupported is True
     assert "405" in poll.last_error
@@ -916,14 +969,14 @@ async def test_unsupported_endpoint_is_not_reported_as_a_failure(coordinator):
 
 @pytest.mark.asyncio
 async def test_real_failure_is_reported_with_its_reason(coordinator):
-    from custom_components.sberhome.coordinator import ThrottledPoll
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     poll = ThrottledPoll(3600, "Indicator")
 
     async def broken():
         raise ValueError("unexpected payload")
 
-    await coordinator._throttled_poll(poll, broken)
+    await poll.async_run(broken)
     assert poll.disabled is True
     assert poll.unsupported is False
     assert poll.last_error == "ValueError: unexpected payload"
@@ -935,7 +988,7 @@ def test_only_failed_polls_count_as_disabled(coordinator):
         coordinator._ota_poll,
         coordinator._discover_poll,
         coordinator._indicator_poll,
-        coordinator._staros_poll,
+        coordinator._staros.poll,
     ):
         poll.disabled = False
     coordinator._discover_poll.disabled = True

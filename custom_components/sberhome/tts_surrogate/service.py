@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, TemplateError
 from homeassistant.helpers.template import Template
+from salute_mapper.gateway_entities import resolve_device_category
 
 from ..const import DOMAIN, MESSAGE_TEMPLATE_ERROR, NO_SPEAKERS_IN_HOME
-from ..sbermap.spec.ha_mapping import resolve_device_category
 
 if TYPE_CHECKING:
     from ..coordinator import SberHomeCoordinator
@@ -43,7 +43,7 @@ class TtsSurrogateService:
         An ACK confirms command acceptance, not completion of speech. Never
         replay or fall back to scenario execution after an ambiguous failure.
         """
-        from ..audio import AudioError
+        from ..audio.manager import AudioError
 
         message = self._render_template(message)
         if not isinstance(message, str) or not message.strip() or len(message) > 1000:

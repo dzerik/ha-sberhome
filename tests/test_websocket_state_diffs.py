@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from custom_components.sberhome.state_diff import DiffCollector
+from custom_components.sberhome.monitoring.state_diff import DiffCollector
 from custom_components.sberhome.websocket_api.state_diffs import (
     ws_clear_state_diffs,
     ws_state_diffs,

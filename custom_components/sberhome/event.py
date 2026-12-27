@@ -1,4 +1,4 @@
-"""SberHome event entities (scenario buttons) — sbermap PR #7 + WS push PR #11."""
+"""SberHome event entities (scenario buttons) — Gateway events and WebSocket updates."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .adapters.entities import HaEntityData
 from .const import DOMAIN, EVENT_SOURCE_LISTENER
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
-from .intent_dispatcher import EVENT_SBERHOME_INTENT
-from .sbermap import HaEntityData
+from .intents.dispatcher import EVENT_SBERHOME_INTENT
 
 PARALLEL_UPDATES = 0
 """Без ограничения: сущности платформы берут данные у координатора и сами в облако не ходят."""

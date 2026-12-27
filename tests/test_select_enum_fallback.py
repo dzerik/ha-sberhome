@@ -1,6 +1,6 @@
 """Select platform — enum_values fallback из /devices/enums кэша.
 
-Если sbermap-spec не задаёт `options` (Sber иногда отдаёт ENUM-атрибут
+Если реестр Gateway не задаёт `options` (Sber иногда отдаёт ENUM-атрибут
 без enum_values inline), select.py должен достать список значений из
 кэша `coordinator.enum_values_for(attribute_key)`. Это покрывает
 кейс «голый ENUM», который раньше становился `_attr_options=[]` и
@@ -14,15 +14,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.const import Platform
 from homeassistant.exceptions import ServiceValidationError
+from salute_client.home.dto import DeviceDto
 
-from custom_components.sberhome.aiosber.dto import DeviceDto
-from custom_components.sberhome.sbermap import HaEntityData
+from custom_components.sberhome.adapters.entities import HaEntityData
 from custom_components.sberhome.select import SberSbermapSelect
 
 
 @pytest.mark.parametrize("inline", [False, True])
 async def test_position_is_reported_and_requires_an_explicit_command(inline):
-    from custom_components.sberhome.sbermap import map_device_to_entities
+    from custom_components.sberhome.adapters.entities import map_device_to_entities
     from tests.stereo_fixtures import member
 
     dto = member(

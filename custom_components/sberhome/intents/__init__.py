@@ -10,16 +10,22 @@ Public API:
 
 from __future__ import annotations
 
-from .encoder import DEFAULT_IMAGE, DEFAULT_TIMEZONE, decode_scenario, encode_scenario
-from .registry import (
+from salute_scenarios.encoder import (
+    DEFAULT_IMAGE,
+    DEFAULT_TIMEZONE,
+    decode_scenario,
+    encode_scenario,
+)
+from salute_scenarios.registry import (
     ActionRegistration,
     get_action,
     list_actions,
     register_action,
     schema_dict,
 )
+from salute_scenarios.spec import FieldSpec, FieldType, IntentAction, IntentSpec
+
 from .service import IntentService
-from .spec import FieldSpec, FieldType, IntentAction, IntentSpec
 
 __all__ = [
     "DEFAULT_IMAGE",

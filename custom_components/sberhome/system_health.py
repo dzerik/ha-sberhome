@@ -13,7 +13,7 @@ from homeassistant.components import system_health
 from homeassistant.core import HomeAssistant, callback
 
 from .const import GATEWAY_BASE_URL
-from .health import compute_health
+from .monitoring.health import compute_health
 from .repairs import collect_health_inputs
 from .websocket_api._common import get_config_entry, get_coordinator
 

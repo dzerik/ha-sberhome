@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock
 
-from custom_components.sberhome.audio_entities import SberAudioPlayer
+from custom_components.sberhome.audio.entities import SberAudioPlayer
 from tests.test_audio_runtime_extra import runtime_factory as runtime_factory
 
 

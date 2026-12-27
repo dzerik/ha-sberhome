@@ -1,4 +1,4 @@
-"""Tests for HVAC sensors (temperature/humidity/water_level) — sbermap-driven (PR #3)."""
+"""Tests for HVAC sensors (temperature/humidity/water_level)."""
 
 from __future__ import annotations
 

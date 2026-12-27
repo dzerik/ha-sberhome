@@ -16,9 +16,9 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from salute_client.home.api import PairingAPI
+from salute_client.home.dto import DeviceToPairingBody
 
-from ..aiosber.api import PairingAPI
-from ..aiosber.dto import DeviceToPairingBody
 from ._common import get_coordinator
 
 

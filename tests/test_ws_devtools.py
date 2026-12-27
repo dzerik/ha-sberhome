@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from custom_components.sberhome.ws_devtools import WsDevToolsRecorder
+from custom_components.sberhome.monitoring.ws_devtools import WsDevToolsRecorder
 
 
 def test_failing_subscriber_does_not_break_logging_or_other_subscribers() -> None:

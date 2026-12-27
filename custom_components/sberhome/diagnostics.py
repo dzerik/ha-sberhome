@@ -8,8 +8,10 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.redact import async_redact_data
+from salute_mapper.gateway_entities import resolve_device_category
 
 from .coordinator import SberHomeConfigEntry
+from .devices.origin import local_exports, origin_fields
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,8 +143,10 @@ async def async_get_config_entry_diagnostics(
     coord_stats: dict[str, Any] = {}
 
     if coordinator is not None:
-        if coordinator.devices:
-            for device_id, dto in coordinator.devices.items():
+        devices = coordinator.devices
+        if devices:
+            exports = local_exports(hass, devices) if hass is not None else None
+            for device_id, dto in devices.items():
                 devices_summary[device_id] = {
                     "name": dto.display_name,
                     "type": dto.image_set_type,
@@ -159,6 +163,18 @@ async def async_get_config_entry_diagnostics(
                         for ent in coordinator.entities.get(device_id, [])
                     ],
                 }
+
+                if exports is not None:
+                    origin = origin_fields(
+                        hass,
+                        exports,
+                        dto,
+                        coordinator.state_cache.get_raw_payload(device_id),
+                        resolve_device_category(dto),
+                    )
+                    devices_summary[device_id].update(
+                        {k: origin[k] for k in ("loop_status", "loop_reason", "gateway_fields")}
+                    )
 
         auth_mgr = coordinator.auth_manager
         # OAuth (AuthManager) и SMS-OTP (CsafrontAuthManager) экспонируют

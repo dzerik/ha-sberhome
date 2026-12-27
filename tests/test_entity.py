@@ -5,9 +5,9 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
 from custom_components.sberhome.entity import SberBaseEntity
 
 from .conftest import MOCK_DEVICE_CLIMATE_SENSOR, MOCK_DEVICE_LIGHT
@@ -78,7 +78,7 @@ class TestSendAttrsFeedsTheTimeline:
 
         from homeassistant.core import Context
 
-        from custom_components.sberhome.command_tracker import CommandTracker
+        from custom_components.sberhome.runtime.command_tracker import CommandTracker
 
         coordinator = _make_coordinator({"device_light_1": MOCK_DEVICE_LIGHT})
         coordinator.command_tracker = CommandTracker()
@@ -89,7 +89,7 @@ class TestSendAttrsFeedsTheTimeline:
 
     @staticmethod
     def _attrs():
-        from custom_components.sberhome.aiosber.dto.values import (
+        from salute_client.home.dto.values import (
             AttributeValueDto,
             AttributeValueType,
         )
@@ -108,8 +108,7 @@ class TestSendAttrsFeedsTheTimeline:
     @pytest.mark.asyncio
     async def test_failed_send_is_recorded_then_raised(self):
         from homeassistant.exceptions import HomeAssistantError
-
-        from custom_components.sberhome.aiosber.exceptions import NetworkError
+        from salute_client.exceptions import NetworkError
 
         entity = self._entity()
         entity.coordinator.async_send_device_state.side_effect = NetworkError("gateway timeout")

@@ -6,18 +6,20 @@ WS endpoints (`websocket_api/intents.py`) делегируют сюда. Сам 
 
 from __future__ import annotations
 
+import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ServiceValidationError, TemplateError
 from homeassistant.helpers.template import Template
+from salute_scenarios import ScenarioEditError, decode_scenario, prepare_create, prepare_update
+from salute_scenarios.schedules import ScheduleError
+from salute_scenarios.spec import IntentSpec
 
 from ..const import DOMAIN, MESSAGE_TEMPLATE_ERROR
-from ..intent_dispatcher import extract_trigger_type, parse_event_time
-from .encoder import decode_scenario, encode_scenario
-from .schedules import ScheduleError
-from .spec import IntentSpec
+from .dispatcher import extract_trigger_type, parse_event_time
 
 if TYPE_CHECKING:
     from ..coordinator import SberHomeCoordinator
@@ -67,15 +69,19 @@ class IntentService:
 
     async def get_intent(self, scenario_id: str) -> IntentSpec | None:
         """Один сценарий по id, или None если не найден."""
+        spec = await self._read_intent(scenario_id)
+        if spec is not None:
+            await self._populate_last_fired_at([spec])
+        return spec
+
+    async def _read_intent(self, scenario_id: str) -> IntentSpec | None:
         resp = await self._coord.client.transport.get(f"/scenario/v2/scenario/{scenario_id}")
         payload = resp.json()
         if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
             payload = payload["result"]
         if not isinstance(payload, dict) or not payload.get("id"):
             return None
-        spec = decode_scenario(payload)
-        await self._populate_last_fired_at([spec])
-        return spec
+        return decode_scenario(payload)
 
     # ------------------------------------------------------------------
     # Write
@@ -86,11 +92,7 @@ class IntentService:
         Returns:
             IntentSpec с заполненным id (из ответа Sber).
         """
-        self._render_phrase_templates(spec)
-        body = self._encode_for_write(spec)
-        # Sber требует POST без id — encoder его и не выставляет (spec.id
-        # игнорируется на encode).
-        body.pop("id", None)
+        body = await self._encode_for_write(spec)
         resp = await self._coord.client.transport.post("/scenario/v2/scenario", json=body)
         payload = resp.json()
         if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
@@ -107,19 +109,95 @@ class IntentService:
             result.enabled = False
         return result
 
-    async def update_intent(self, scenario_id: str, spec: IntentSpec) -> IntentSpec:
-        """Обновить существующий сценарий.
+    async def _saved_document(self, scenario_id: str) -> dict[str, Any]:
+        """Read a complete, restorable snapshot of the requested scenario only."""
+        response = await self._coord.client.transport.get(f"/scenario/v2/scenario/{scenario_id}")
+        raw = response.json()
+        if isinstance(raw, dict):
+            raw = raw.get("result", raw)
+        if (
+            not isinstance(raw, dict)
+            or raw.get("id") != scenario_id
+            or not isinstance(raw.get("steps"), list)
+            or not isinstance(raw.get("is_active"), bool)
+        ):
+            raise ValueError("Incomplete scenario snapshot")
+        return deepcopy(raw)
 
-        IMPORTANT: spec.raw_extras должен быть actually populated decoder'ом
-        (т.е. UI должен передавать spec полученный из list/get, не
-        сконструированный с нуля). Иначе при update теряются image/meta/
-        home_id и Sber может ответить ошибкой.
-        """
-        self._render_phrase_templates(spec)
-        body = self._encode_for_write(spec)
-        # Sber хочет id внутри body для PUT — encoder его не ставит,
-        # но можем добавить из аргумента.
-        body["id"] = scenario_id
+    @staticmethod
+    def _same_content(left: dict[str, Any], right: dict[str, Any]) -> bool:
+        """Fail closed on unknown changes, including changes to nested actions."""
+        return {**left, "is_active": False} == {**right, "is_active": False}
+
+    async def _restore_disabled(
+        self, scenario_id: str, original: dict[str, Any], attempted: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Check ambiguous writes before compensating. Never execute a scenario."""
+        current = await self._saved_document(scenario_id)
+        if self._same_content(current, attempted):
+            if not current["is_active"]:
+                return current
+            if original["is_active"]:
+                return current
+            # The cloud can enable a scenario again when replacing its content.
+            if not self._same_content(current, original):
+                try:
+                    await self._coord.client.transport.put(
+                        f"/scenario/v2/scenario/{scenario_id}", json=deepcopy(original)
+                    )
+                except Exception:
+                    # Even a timeout can follow a committed write.
+                    return await self._saved_document(scenario_id)
+                current = await self._saved_document(scenario_id)
+            if self._same_content(current, original) and current["is_active"]:
+                try:
+                    await self._coord.client.scenarios.set_active(scenario_id, False)
+                except Exception:
+                    # Confirm the actual result even if the acknowledgement was lost.
+                    return await self._saved_document(scenario_id)
+                return await self._saved_document(scenario_id)
+        return current
+
+    async def _update_disabled(
+        self, scenario_id: str, body: dict[str, Any], spec: IntentSpec
+    ) -> IntentSpec:
+        """Keep an unmodified backup and report the verified outcome of both writes."""
+        try:
+            original = await self._saved_document(scenario_id)
+        except Exception as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="intent_update_unavailable"
+            ) from err
+        try:
+            response = await self._coord.client.transport.put(
+                f"/scenario/v2/scenario/{scenario_id}", json=body
+            )
+            payload = response.json()
+            if isinstance(payload, dict) and "result" in payload:
+                payload = payload["result"]
+            result = decode_scenario(payload) if isinstance(payload, dict) else spec
+            await self._coord.client.scenarios.set_active(scenario_id, False)
+        except Exception as err:
+            try:
+                current = await self._restore_disabled(scenario_id, original, body)
+            except Exception:
+                current = None
+            if (
+                current is not None
+                and not current["is_active"]
+                and self._same_content(current, body)
+            ):
+                return decode_scenario(current)
+            key = "intent_update_restored" if current == original else "intent_update_check"
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=key) from err
+        result.enabled = False
+        return result
+
+    async def update_intent(self, scenario_id: str, spec: IntentSpec) -> IntentSpec:
+        """Сохранить изменения с исходным идентификатором сценария."""
+        body = await self._encode_for_write(spec, scenario_id)
+        if not spec.enabled:
+            return await self._update_disabled(scenario_id, body, spec)
         resp = await self._coord.client.transport.put(
             f"/scenario/v2/scenario/{scenario_id}", json=body
         )
@@ -127,9 +205,6 @@ class IntentService:
         if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
             payload = payload["result"]
         result = decode_scenario(payload) if isinstance(payload, dict) else spec
-        if not spec.enabled:
-            await self._coord.client.scenarios.set_active(scenario_id, False)
-            result.enabled = False
         return result
 
     async def delete_intent(self, scenario_id: str) -> None:
@@ -163,15 +238,29 @@ class IntentService:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
-    @staticmethod
-    def _encode_for_write(spec: IntentSpec) -> dict[str, Any]:
+    async def _encode_for_write(
+        self, draft: IntentSpec, scenario_id: str | None = None
+    ) -> dict[str, Any]:
+        self._render_phrase_templates(draft)
+        spec = deepcopy(draft)
+        source_id = spec.raw_extras.pop("_source_id", None)
+        if source_id is not None:
+            # The panel only receives an ID, never the source account metadata.
+            if not isinstance(source_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", source_id):
+                raise ScenarioEditError("id", "некорректный идентификатор сценария")
+            current = await self._read_intent(source_id)
+            if current is None or current.id != source_id:
+                raise ScenarioEditError("id", "исходный сценарий недоступен")
+            spec.original = current.original
         try:
-            body = encode_scenario(spec)
+            body = (
+                prepare_create(spec) if scenario_id is None else prepare_update(spec, scenario_id)
+            )
         except ScheduleError as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.translation_key
             ) from err
-        if not body["steps"][0]["condition"]["nested_conditions_data"]["conditions"]:
+        if not spec.phrases and not spec.triggers:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="scenario_trigger_required"
             )

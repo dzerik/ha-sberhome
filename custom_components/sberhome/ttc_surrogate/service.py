@@ -8,7 +8,7 @@
 per home + edit-then-run (PUT команду → POST /run). Отличие — action
 ``speaker_text`` (голый ``HEAD_DIALOG_COMMAND``, каноничная форма, проверено
 голосом), а не ``tts`` (PRONOUNCE_COMMAND). Wire-формат не дублируется —
-идём через тот же ``intents.encoder.encode_scenario``.
+идём через тот же ``salute_scenarios.encoder.encode_scenario``.
 
 HEAD_DIALOG_COMMAND адресный (один device_id на task), поэтому на несколько
 колонок собираем несколько ``speaker_text``-actions.
@@ -22,13 +22,13 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, TemplateError
 from homeassistant.helpers.template import Template
+from salute_client.exceptions import ApiError as _AiosberApiError
+from salute_client.exceptions import AuthError as _AiosberAuthError
+from salute_mapper.gateway_entities import resolve_device_category
+from salute_scenarios.encoder import encode_scenario
+from salute_scenarios.spec import IntentAction, IntentSpec
 
-from ..aiosber.exceptions import ApiError as _AiosberApiError
-from ..aiosber.exceptions import AuthError as _AiosberAuthError
 from ..const import DOMAIN, MESSAGE_TEMPLATE_ERROR, NO_SPEAKERS_IN_HOME
-from ..intents.encoder import encode_scenario
-from ..intents.spec import IntentAction, IntentSpec
-from ..sbermap.spec.ha_mapping import resolve_device_category
 from .marker import build_marker, build_surrogate_name, match_surrogate
 
 if TYPE_CHECKING:

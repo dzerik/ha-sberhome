@@ -1,4 +1,4 @@
-"""Support for SberHome select entities — sbermap-driven (PR #7 + PR #9)."""
+"""Support for SberHome select entities."""
 
 from __future__ import annotations
 
@@ -8,11 +8,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
+from .adapters.staros import StarosSettingEntity
 from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
+from .devices.staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 from .entity import SberBaseEntity
-from .sbermap import HaEntityData, StarosSettingEntity, build_select_command
-from .staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -61,9 +63,7 @@ class SberSbermapSelect(SberBaseEntity, SelectEntity):
             options = coordinator.enum_values_for(self._state_key)
         self._attr_options = options
         self._attr_entity_registry_enabled_default = ha_entity.enabled_by_default
-        self._speaker_position = (
-            ha_entity.sber_category == "sber_speaker" and self._state_key == "position"
-        )
+        self._mapping = ha_entity
         if ha_entity.entity_category is not None:
             self._attr_entity_category = ha_entity.entity_category
         if ha_entity.icon is not None:
@@ -78,14 +78,17 @@ class SberSbermapSelect(SberBaseEntity, SelectEntity):
         return v if v in self._attr_options else None
 
     async def async_select_option(self, option: str) -> None:
-        if self._speaker_position:
-            dto = self._device_dto
-            if not dto or not any(cmd.key == "position" for cmd in dto.commands or []):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN, translation_key="stereo_channel_readonly"
-                )
+        if not self._mapping.allows_command(self._device_dto):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="stereo_channel_readonly"
+            )
         await self._async_send_attrs(
-            build_select_command(device_id=self._device_id, key=self._state_key, option=option)
+            commands.select(
+                device_id=self._device_id,
+                key=self._state_key,
+                option=option,
+                options=tuple(self._attr_options),
+            )
         )
 
 

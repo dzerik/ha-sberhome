@@ -756,10 +756,11 @@ def mock_devices() -> dict:
 def build_coordinator_caches(raw_devices: dict) -> tuple[dict, dict]:
     """Helper для тестов: построить (devices_dto, entities) из raw mock_devices.
 
-    Используется тестами платформ, мигрированных на sbermap (PR #3-#7).
+    Используется тестами платформ, с общим маппером Gateway.
     """
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
-    from custom_components.sberhome.sbermap import map_device_to_entities
+    from salute_client.home.dto.device import DeviceDto
+
+    from custom_components.sberhome.adapters.entities import map_device_to_entities
 
     devices: dict = {}
     entities: dict = {}

@@ -9,12 +9,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from ..const import DOMAIN, STEREO_MERGE_DOMAIN
-from ..registry_maintenance import lookup_device
+from ..devices.registry_maintenance import lookup_device
 
 if TYPE_CHECKING:
     from homeassistant.helpers.device_registry import DeviceEntry
+    from salute_client.home.dto import DeviceDto
 
-    from ..aiosber.dto import DeviceDto
     from ..coordinator import SberHomeCoordinator
 
 

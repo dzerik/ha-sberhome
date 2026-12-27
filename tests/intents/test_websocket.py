@@ -8,11 +8,11 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from salute_client.home.dto.device import DeviceDto
+from salute_scenarios.encoder import decode_scenario, encode_scenario
+from salute_scenarios.spec import IntentAction, IntentSpec
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.intents.encoder import decode_scenario, encode_scenario
 from custom_components.sberhome.intents.service import IntentService
-from custom_components.sberhome.intents.spec import IntentAction, IntentSpec
 from custom_components.sberhome.websocket_api.intents import (
     ws_create_intent,
     ws_delete_intent,
@@ -433,3 +433,34 @@ async def test_condition_group_ws_edit_preserves_other_branches_and_actions(hass
         ]["attribute"]["bool_value"]
         is False
     )
+
+
+async def test_duplicate_doc_from_panel_preserves_extensions_and_strips_source_id(hass, connection):
+    source = json.loads((Path(__file__).parent / "fixtures/scenario_full_example.json").read_text())
+    source["id"] = "source-1"
+    original = deepcopy(source)
+    coord = MagicMock()
+    coord.state_cache.get_homes.return_value = []
+    coord.client.transport.get = AsyncMock(return_value=MagicMock(json=lambda: deepcopy(source)))
+    coord.client.transport.post = AsyncMock(
+        return_value=MagicMock(json=lambda: {**source, "id": "copy-1"})
+    )
+    coord.client.scenarios.set_active = AsyncMock()
+    with _patch_service(IntentService(coord)):
+        await ws_get_intent.__wrapped__(hass, connection, {"id": 30, "intent_id": "source-1"})
+        payload = deepcopy(connection.send_result.call_args.args[1])
+        payload.pop("id")
+        payload.update(name="Копия", enabled=False)
+        await ws_create_intent.__wrapped__(hass, connection, {"id": 31, "spec": payload})
+        connection.send_error.assert_not_called()
+        write = coord.client.transport.post.await_args.kwargs["json"]
+        assert not {"id", "_source_id", "account_id", "meta"} & write.keys()
+        assert write["name"] == "Копия" and write["steps"] == source["steps"]
+        assert connection.send_result.call_args.args[1]["id"] == "copy-1"
+        coord.client.scenarios.set_active.assert_awaited_once_with("copy-1", False)
+        assert source == original
+        for rejected in ("../invalid", "different"):
+            payload["raw_extras"]["_source_id"] = rejected
+            await ws_create_intent.__wrapped__(hass, connection, {"id": 32, "spec": payload})
+            assert connection.send_error.call_args.args[1] == "create_failed"
+        coord.client.transport.post.assert_awaited_once()

@@ -1,4 +1,4 @@
-"""Support for SberHome fans — sbermap-driven (PR #6 + bidirectional PR #9)."""
+"""Support for SberHome fans."""
 
 from __future__ import annotations
 
@@ -9,14 +9,10 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
-from .sbermap import (
-    HaEntityData,
-    build_fan_preset_command,
-    build_fan_turn_off_command,
-    build_fan_turn_on_command,
-)
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -41,7 +37,7 @@ async def async_setup_entry(
 
 
 class SberSbermapFan(SberBaseEntity, FanEntity):
-    """Universal fan — preset_mode mapped from sbermap.HaEntityData.options."""
+    """Universal fan — preset_mode mapped from HaEntityData.options."""
 
     _enable_turn_on_off_backwards_compatibility = False
 
@@ -53,6 +49,7 @@ class SberSbermapFan(SberBaseEntity, FanEntity):
     ) -> None:
         super().__init__(coordinator, device_id)
         self._ha_unique_id = ha_entity.unique_id
+        self._sber_category = ha_entity.sber_category
         features = FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF
         if ha_entity.options:
             features |= FanEntityFeature.PRESET_MODE
@@ -78,7 +75,9 @@ class SberSbermapFan(SberBaseEntity, FanEntity):
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         await self._async_send_attrs(
-            build_fan_preset_command(device_id=self._device_id, preset_mode=preset_mode)
+            commands.fan_preset(
+                device_id=self._device_id, preset_mode=preset_mode, category=self._sber_category
+            )
         )
 
     async def async_turn_on(
@@ -88,8 +87,10 @@ class SberSbermapFan(SberBaseEntity, FanEntity):
         **kwargs: Any,
     ) -> None:
         await self._async_send_attrs(
-            build_fan_turn_on_command(device_id=self._device_id, preset_mode=preset_mode)
+            commands.fan_turn_on(
+                device_id=self._device_id, preset_mode=preset_mode, category=self._sber_category
+            )
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._async_send_attrs(build_fan_turn_off_command(device_id=self._device_id))
+        await self._async_send_attrs(commands.fan_turn_off(device_id=self._device_id))

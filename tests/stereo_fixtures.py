@@ -1,8 +1,8 @@
 """Gateway snapshot with no identifiers from a real installation."""
 
-from custom_components.sberhome.aiosber.dto import DeviceDto
-from custom_components.sberhome.aiosber.dto.union import UnionDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
+from salute_client.home.dto import DeviceDto
+from salute_client.home.dto.union import UnionDto
+from salute_client.home.service.state_cache import StateCache
 
 DIGEST = "504644658c6af35ed0548beb"
 

@@ -14,8 +14,8 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from salute_client.exceptions import SberError
 
-from ..aiosber.exceptions import SberError
 from ..const import DOMAIN
 from ._common import get_coordinator
 

@@ -14,7 +14,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from ..action_errors import async_error_message
+from ..runtime.action_errors import async_error_message
 from ._common import get_coordinator
 from .tts_surrogate import _serialize_speaker
 
@@ -34,7 +34,8 @@ async def ws_status_ttc_surrogate(
         connection.send_result(msg["id"], {"homes": []})
         return
 
-    from ..sbermap import resolve_device_category
+    from salute_mapper.gateway_entities import resolve_device_category
+
     from ..ttc_surrogate.marker import match_surrogate
     from ..ttc_surrogate.service import SBER_SPEAKER_CATEGORY
 

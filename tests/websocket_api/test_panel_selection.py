@@ -17,6 +17,7 @@ from custom_components.sberhome.const import (
     CONF_ENABLED_DEVICE_UIDS,
     DOMAIN,
 )
+from tests.registry_helpers import owners, sole_device
 
 from ..fake_cloud import FakeSberCloud, device
 from .conftest import Panel
@@ -59,7 +60,7 @@ async def test_toggle_shared_stereo_device_preserves_local_player(
         assert (cloud_entities[0].device_id == pair.id) is not hasattr(devices, "async_get_devices")
         await panel("toggle_device", device_id="P", enabled=False)
         assert all(not registry.async_get(item.entity_id) for item in cloud_entities)
-        assert devices.async_get(pair.id).config_entries == {sboom.entry_id}
+        assert owners(devices.async_get(pair.id)) == {sboom.entry_id}
         assert er.async_entries_for_device(registry, pair.id, include_disabled_entities=True) == [
             player
         ]
@@ -74,7 +75,7 @@ def _cloud_with_two_lamps(fake_cloud: FakeSberCloud) -> None:
 
 
 def _ha_device(hass: HomeAssistant, serial: str) -> dr.DeviceEntry | None:
-    return dr.async_get(hass).async_get_device(identifiers={(DOMAIN, serial)})
+    return sole_device(dr.async_get(hass), (DOMAIN, serial))
 
 
 async def test_toggle_on_and_off_persists_keys_and_manages_entities(

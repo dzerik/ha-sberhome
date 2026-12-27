@@ -35,14 +35,9 @@ except ImportError:  # pragma: no cover — exercised only on old HA builds
         OptionsFlow as OptionsFlowWithReload,  # type: ignore[assignment]
     )
 
-from ._ha_token_store import (
-    CONF_AUTH_GENERATION,
-    CONF_COMPANION_TOKENS,
-    CONF_CSAFRONT_TOKENS,
-    async_clear_auth_data,
-)
-from .aiosber.api import GroupAPI
-from .aiosber.auth import (
+from salute_client.exceptions import AuthError, InvalidGrant, PkceError, SberError
+from salute_client.home.api import GroupAPI
+from salute_client.home.auth import (
     AuthManager,
     AuthManagerProtocol,
     CompanionTokens,
@@ -58,18 +53,24 @@ from .aiosber.auth import (
     send_otp,
     verify_otp,
 )
-from .aiosber.auth.csafront import (
+from salute_client.home.auth.csafront import (
     AuthSessionExpired,
     EmailOtpChallenge,
     UnsupportedAuthenticator,
     initialize_email_otp,
 )
-from .aiosber.const import AUTH_METHOD_CSAFRONT, AUTH_METHOD_SBERID
-from .aiosber.exceptions import AuthError, InvalidGrant, PkceError, SberError
-from .aiosber.transport import HttpTransport
-from .api import REQUEST_TIMEOUT, SberAPI, async_init_ssl
-from .auth_state import PendingFlow, cleanup_expired, pending_auth_flows
-from .auth_view import SberAuthCallbackView, SberAuthStartView
+from salute_client.home.const import AUTH_METHOD_CSAFRONT, AUTH_METHOD_SBERID
+from salute_client.home.transport import HttpTransport
+from salute_mapper.gateway_entities import resolve_device_category
+
+from .auth.state import PendingFlow, cleanup_expired, pending_auth_flows
+from .auth.token_store import (
+    CONF_AUTH_GENERATION,
+    CONF_COMPANION_TOKENS,
+    CONF_CSAFRONT_TOKENS,
+    async_clear_auth_data,
+)
+from .auth.view import SberAuthCallbackView, SberAuthStartView
 from .const import (
     CONF_AUTH_METHOD,
     CONF_COMMAND_TIMEOUT,
@@ -85,8 +86,9 @@ from .const import (
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
-from .identity import device_uid
-from .sbermap import resolve_device_category
+from .devices.identity import device_uid
+from .devices.origin import local_exports, origin_fields
+from .runtime.api import REQUEST_TIMEOUT, SberAPI, async_init_ssl
 from .settings import SETTINGS_LIMITS
 
 _VIEWS_REGISTERED_KEY = f"{DOMAIN}_views_registered"
@@ -837,12 +839,20 @@ class SberHomeOptionsFlow(OptionsFlowWithReload):
         devices = coordinator.devices
         cache = coordinator.state_cache
         choices = {}
+        exports = local_exports(self.hass, devices)
         for key, device in devices.items():
-            if resolve_device_category(device) is None:
+            category = resolve_device_category(device)
+            if category is None:
                 continue
             path = (cache.device_home_name(key), cache.device_room(key), device.display_name)
             label = " / ".join(part for part in path if part)
+            origin = origin_fields(self.hass, exports, device, cache.get_raw_payload(key), category)
             choices[key] = f"{label} ({key})" if label else key
+            if origin["is_own_loop"]:
+                hint = "Из этого HA" if self.hass.config.language == "ru" else "From this HA"
+                choices[key] += f" · {hint}"
+                if source := origin["bridge_source_entity_id"]:
+                    choices[key] += f" ({source})"
         if not choices:
             return self.async_abort(reason="no_devices")
 

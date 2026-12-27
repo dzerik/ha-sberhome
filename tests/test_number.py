@@ -1,4 +1,4 @@
-"""Tests for the SberHome number platform — sbermap-driven (PR #7)."""
+"""Tests for the SberHome number platform."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.const import EntityCategory, Platform, UnitOfTemperature, UnitOfTime
 
+from custom_components.sberhome.adapters.entities import HaEntityData
 from custom_components.sberhome.number import SberSbermapNumber, async_setup_entry
-from custom_components.sberhome.sbermap import HaEntityData
 from tests.conftest import build_coordinator_caches
 
 # LED-лента: единственная категория с NUMBER-фичей sleep_timer.
@@ -45,7 +45,7 @@ MOCK_DEVICE_KETTLE_TEMP = {
 
 
 def _make_coordinator(raw_devices: dict) -> MagicMock:
-    """Coordinator-like MagicMock с sbermap-кэшами и AsyncMock на отправку команд."""
+    """Coordinator-like MagicMock с кэшами сущностей и AsyncMock на отправку команд."""
     coord = MagicMock()
     coord.data = raw_devices
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)
@@ -85,7 +85,7 @@ class TestSleepTimerNumber:
         assert entity.native_value == 30
 
     def test_range_from_feature_spec(self, entity):
-        """min/max/step приходят из FeatureSpec (0-720, шаг 1)."""
+        """min/max/step приходят из FeatureRule (0-720, шаг 1)."""
         assert entity.native_min_value == 0
         assert entity.native_max_value == 720
         assert entity.native_step == 1
@@ -99,7 +99,7 @@ class TestSleepTimerNumber:
         assert entity._attr_entity_category is EntityCategory.CONFIG
 
     def test_icon(self, entity):
-        """Иконка из FeatureSpec."""
+        """Иконка из FeatureRule."""
         assert entity._attr_icon == "mdi:timer"
 
     def test_native_value_none_when_entity_disappears(self, coordinator, entity):

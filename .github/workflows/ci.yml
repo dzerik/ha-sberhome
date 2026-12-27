@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  UV_VERSION: "0.7.9"
+  UV_VERSION: "0.14.0"
   UV_SYSTEM_PYTHON: 1
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Validate flows and exercise sequential TTS
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -54,15 +54,24 @@ jobs:
         run: ruff format --check custom_components/sberhome tests
 
   typecheck:
-    name: Type check (mypy)
+    name: ${{ matrix.label }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.13"
+            label: Type check (mypy)
+            mypypath: ""
+          - python-version: "3.14"
+            label: Type check (mypy, Python 3.14)
+            mypypath: tools/typing/ha_probatio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # Must match python_version in [tool.mypy] (pyproject.toml).
-          python-version: "3.13"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -76,7 +85,9 @@ jobs:
       - name: Mypy
         # Modules with known errors are listed in [[tool.mypy.overrides]]
         # (ratchet); everything else, new modules included, must pass.
-        run: mypy custom_components/sberhome
+        env:
+          MYPYPATH: ${{ matrix.mypypath }}
+        run: mypy --python-version ${{ matrix.python-version }} custom_components/sberhome
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -95,7 +106,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true

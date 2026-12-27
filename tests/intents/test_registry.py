@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import pytest
-
-from custom_components.sberhome.intents.registry import (
+from salute_scenarios.registry import (
     ActionRegistration,
     get_action,
     list_actions,
     register_action,
     schema_dict,
 )
-from custom_components.sberhome.intents.spec import FieldSpec, IntentAction
+from salute_scenarios.spec import FieldSpec, IntentAction
 
 
 class TestRegistry:
@@ -178,7 +177,7 @@ class TestExtensibility:
             assert decoded.data == {"x": "test"}
         finally:
             # cleanup, чтобы не утекало в другие тесты
-            from custom_components.sberhome.intents import registry as reg_module
+            from salute_scenarios import registry as reg_module
 
             reg_module._REGISTRY.pop("my_custom_action", None)
 

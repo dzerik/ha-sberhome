@@ -15,11 +15,12 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .action_errors import async_translate_cloud_errors
 from .const import DOMAIN
+from .runtime.action_errors import async_translate_cloud_errors
 
 if TYPE_CHECKING:
-    from .aiosber.dto.union import UnionDto
+    from salute_client.home.dto.union import UnionDto
+
     from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
     from .ttc_surrogate import TtcSurrogateService
     from .tts_surrogate import TtsSurrogateService

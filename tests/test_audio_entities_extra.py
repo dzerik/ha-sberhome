@@ -13,7 +13,7 @@ from homeassistant.const import Platform
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.sberhome.audio_entities import (
+from custom_components.sberhome.audio.entities import (
     SberAudioEnabled,
     SberAudioPlayer,
     SberAudioStatus,
@@ -140,7 +140,7 @@ async def test_native_browse_passes_audio_filter_and_requested_folder(
         return [item for item in (audio, video) if content_filter(item)]
 
     monkeypatch.setattr(
-        "custom_components.sberhome.audio_entities.media_source.async_browse_media", browse
+        "custom_components.sberhome.audio.entities.media_source.async_browse_media", browse
     )
     assert await player.async_browse_media(
         media_content_id="media-source://media_source/library"
@@ -164,7 +164,7 @@ async def test_actions_translate_real_owner_errors_without_secret(
         player.hass = hass
         if action == "play":
             monkeypatch.setattr(
-                "custom_components.sberhome.audio_entities.async_process_play_media_url",
+                "custom_components.sberhome.audio.entities.async_process_play_media_url",
                 lambda hass, url: url,
             )
 
@@ -198,7 +198,7 @@ async def test_invalid_media_source_is_safe_translated_error(
     player.hass = hass
     player.entity_id = "media_player.audio"
     monkeypatch.setattr(
-        "custom_components.sberhome.audio_entities.media_source.async_resolve_media",
+        "custom_components.sberhome.audio.entities.media_source.async_resolve_media",
         AsyncMock(side_effect=Unresolvable(SECRET)),
     )
     with pytest.raises(ServiceValidationError) as raised:

@@ -11,14 +11,14 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
-import custom_components.sberhome.auth_view as auth_view_module
-from custom_components.sberhome.api import SberAPI
-from custom_components.sberhome.auth_state import PendingFlow, pending_auth_flows
-from custom_components.sberhome.auth_view import (
+import custom_components.sberhome.auth.view as auth_view_module
+from custom_components.sberhome.auth.state import PendingFlow, pending_auth_flows
+from custom_components.sberhome.auth.view import (
     SberAuthCallbackView,
     SberAuthStartView,
 )
 from custom_components.sberhome.const import DOMAIN
+from custom_components.sberhome.runtime.api import SberAPI
 
 
 @pytest.fixture(autouse=True)

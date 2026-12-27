@@ -14,7 +14,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from ..diagnose import diagnose_device
+from ..monitoring.diagnose import diagnose_device
 from ._common import get_coordinator
 
 

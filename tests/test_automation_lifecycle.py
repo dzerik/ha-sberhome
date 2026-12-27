@@ -4,8 +4,8 @@ import httpx
 import pytest
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from salute_client.home.dto import SocketMessageDto
 
-from custom_components.sberhome.aiosber.dto import SocketMessageDto
 from custom_components.sberhome.const import (
     CONF_ENABLED_DEVICE_IDS,
     DOMAIN,
@@ -277,7 +277,7 @@ async def test_discovery_stops_on_unload_and_resumes_after_reload(hass, setup_sb
     before = registry.async_get_entity_id("switch", DOMAIN, "sberhome_scenario_active_first")
     old = entry.runtime_data
     assert await hass.config_entries.async_unload(entry.entry_id)
-    from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
+    from salute_client.home.dto.scenario import ScenarioDto
 
     old.scenarios = [ScenarioDto(id="after-unload", name="После выгрузки")]
     old.async_update_listeners()

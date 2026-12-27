@@ -71,7 +71,7 @@ Out of scope:
   `config_entry.data` HA (HA-managed, не plain-text файлы).
 - **TLS pinning** — `ssl_context` с Russian Trusted Root CA
   загружен через `ssl.create_default_context(cadata=ROOT_CA_PEM)`
-  (см. `aiosber/transport/ssl.py`).
+  (см. [`salute_client.home.transport.ssl`](https://github.com/dzerik/salute-client/blob/main/src/salute_client/home/transport/ssl.py)).
 - **Diagnostics redaction** — токены и приватные UUIDs фильтруются
   в `diagnostics.py` перед экспортом.
 - **GitHub Dependabot** — еженедельные PR'ы обновления зависимостей

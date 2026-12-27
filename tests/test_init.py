@@ -384,7 +384,7 @@ async def test_async_unload_entry_without_forwarded_platforms() -> None:
 @pytest.mark.asyncio
 async def test_async_migrate_entry_v1_to_v2_converts_expires_at() -> None:
     """Legacy authlib-токен (`expires_at` absolute) конвертится в
-    aiosber-стиль (`obtained_at`). Migrate идёт цепочкой v1→v2→v3."""
+    salute-client-стиль (`obtained_at`). Migrate идёт цепочкой v1→v2→v3."""
     hass = MagicMock()
     hass.config_entries.async_update_entry = MagicMock()
 

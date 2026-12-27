@@ -1,7 +1,7 @@
 """Tests for api.py — SberAPI shim (PKCE OAuth для config_flow) + shared SSL.
 
 Никаких реальных HTTP: token exchange мокается на уровне
-`custom_components.sberhome.api.exchange_code_for_tokens`, SSL-context
+`custom_components.sberhome.runtime.api.exchange_code_for_tokens`, SSL-context
 собирается локально (in-memory cadata, без сети).
 """
 
@@ -11,10 +11,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from salute_client.exceptions import AuthError, NetworkError
+from salute_client.home.auth import SberIdTokens
 
-from custom_components.sberhome.aiosber.auth import SberIdTokens
-from custom_components.sberhome.aiosber.exceptions import AuthError, NetworkError
-from custom_components.sberhome.api import (
+from custom_components.sberhome.runtime.api import (
     _SSL_PROVIDER_KEY,
     SberAPI,
     _normalize_legacy_token,
@@ -32,7 +32,7 @@ class TestNormalizeLegacyToken:
         assert normalized["obtained_at"] == 1_700_000_000 - 3600
 
     def test_keeps_token_with_obtained_at_untouched(self):
-        """aiosber-формат (уже с obtained_at) не модифицируется."""
+        """salute-client-формат (уже с obtained_at) не модифицируется."""
         token = {**MOCK_TOKEN, "obtained_at": 123.0}
         assert _normalize_legacy_token(token) is token
 
@@ -98,7 +98,7 @@ class TestAuthorizeByUrl:
         api.create_authorization_url()
         tokens = SberIdTokens(access_token="new_at", refresh_token="new_rt")
         with patch(
-            "custom_components.sberhome.api.exchange_code_for_tokens",
+            "custom_components.sberhome.runtime.api.exchange_code_for_tokens",
             new=AsyncMock(return_value=tokens),
         ) as exchange:
             url = f"companionapp://host?code=ABC&state={api._pkce.state}"
@@ -115,7 +115,7 @@ class TestAuthorizeByUrl:
         api = SberAPI(http=MagicMock())
         api.create_authorization_url()
         with patch(
-            "custom_components.sberhome.api.exchange_code_for_tokens",
+            "custom_components.sberhome.runtime.api.exchange_code_for_tokens",
             new=AsyncMock(side_effect=exc),
         ):
             url = f"companionapp://host?code=ABC&state={api._pkce.state}"

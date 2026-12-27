@@ -6,17 +6,17 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
+from salute_client.home.dto.union import UnionDto
+from salute_scenarios.spec import (
+    IntentAction,
+    IntentSpec,
+    IntentTrigger,
+)
 
-from custom_components.sberhome.aiosber.dto.union import UnionDto
 from custom_components.sberhome.intents.marker import build_description
 from custom_components.sberhome.intents.reconciler import (
     _resolve_home_id,
     reconcile_intents,
-)
-from custom_components.sberhome.intents.spec import (
-    IntentAction,
-    IntentSpec,
-    IntentTrigger,
 )
 
 TWO_HOMES = [

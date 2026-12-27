@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.sberhome.const import CONF_ENABLED_DEVICE_UIDS, DOMAIN
 from custom_components.sberhome.diagnostics import async_get_config_entry_diagnostics
 from custom_components.sberhome.websocket_api._common import find_ha_device
+from tests.registry_helpers import owners, sole_device
 from tests.stereo_fixtures import DIGEST, cloud_snapshot, member, parent
 
 IDENTIFIERS = {("sber_stereo_pair", DIGEST)}
@@ -98,7 +99,7 @@ async def test_speaker_unlink_preserves_sboom_and_legacy_select(hass, setup_sber
     await home.runtime_data.async_disable_device("L")
     await hass.async_block_till_done()
     assert registry.async_get(old) is None
-    assert devices.async_get(speaker.id).config_entries == {sboom.entry_id}
+    assert owners(devices.async_get(speaker.id)) == {sboom.entry_id}
     assert registry.async_get(player.entity_id) == player
     assert hass.states.get(entity(hass)).attributes["left_entity_id"] == player.entity_id
 
@@ -125,7 +126,7 @@ async def test_shared_device_in_both_setup_orders(hass, setup_sberhome, fake_clo
     coordinator = entry.runtime_data
     pair = find_ha_device(hass, coordinator, "P")
     assert pair and pair.identifiers == IDENTIFIERS
-    assert registry.async_get_device(identifiers={(DOMAIN, "cloud-uuid")}) is None
+    assert sole_device(registry, (DOMAIN, "cloud-uuid")) is None
     local = create()
     scoped = hasattr(registry, "async_get_devices")
     if scoped:

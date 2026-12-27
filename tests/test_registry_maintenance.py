@@ -16,10 +16,10 @@ import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.const import DOMAIN, PRUNE_MIN_CONSECUTIVE_MISSES
-from custom_components.sberhome.registry_maintenance import prune_stale_devices
+from custom_components.sberhome.devices.registry_maintenance import prune_stale_devices
 
 SERIAL = "SER-1"
 OLD_ID = "cloud-old"

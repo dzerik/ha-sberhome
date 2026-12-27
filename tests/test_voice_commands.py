@@ -24,7 +24,7 @@ def audio_file() -> bytes:
 
 
 def setup(hass):
-    from custom_components.sberhome.voice_commands import VoiceCommandService
+    from custom_components.sberhome.audio.voice_commands import VoiceCommandService
 
     coord = coordinator(hass)
     coord.audio.backend = object()
@@ -67,7 +67,7 @@ async def test_missing_serial_is_rejected_before_tts(hass):
     devices = coord.state_cache.get_all_devices()
     devices["speaker2"] = replace(devices["speaker2"], serial_number="")
     with patch(
-        "custom_components.sberhome.voice_commands.async_synthesize", new_callable=AsyncMock
+        "custom_components.sberhome.audio.voice_commands.async_synthesize", new_callable=AsyncMock
     ) as synth:
         with pytest.raises(ServiceValidationError):
             await service.async_send_text(["speaker1", "speaker2"], "hello")
@@ -78,7 +78,7 @@ async def test_missing_serial_is_rejected_before_tts(hass):
 async def test_tts_text_renders_template_and_uses_selected_engine(hass):
     coord, service = setup(hass)
     with patch(
-        "custom_components.sberhome.voice_commands.async_synthesize",
+        "custom_components.sberhome.audio.voice_commands.async_synthesize",
         new_callable=AsyncMock,
         return_value=audio_file(),
     ) as synth:
@@ -109,7 +109,7 @@ async def test_unload_cancels_pending_synthesis_before_audio_delivery(hass):
         await asyncio.Event().wait()
 
     with patch(
-        "custom_components.sberhome.voice_commands.async_synthesize", side_effect=synthesize
+        "custom_components.sberhome.audio.voice_commands.async_synthesize", side_effect=synthesize
     ):
         sending = asyncio.create_task(service.async_send_text(["speaker1"], "hello"))
         await started.wait()
@@ -154,7 +154,7 @@ async def configured_tts(hass, tmp_path):
 
 
 async def test_tts_status_lists_configured_modern_and_legacy_engines(hass, configured_tts):
-    from custom_components.sberhome.voice_commands import tts_engines
+    from custom_components.sberhome.audio.voice_commands import tts_engines
 
     local_type, legacy_type, component, manager = configured_tts
     manager.async_register_legacy_engine("legacy_voice", legacy_type(), {})
@@ -196,7 +196,7 @@ async def test_tts_status_lists_configured_modern_and_legacy_engines(hass, confi
 async def test_synthesis_uses_real_ha_engine_and_disables_disk_cache(hass, configured_tts):
     from pathlib import Path
 
-    from custom_components.sberhome.voice_commands import async_synthesize
+    from custom_components.sberhome.audio.voice_commands import async_synthesize
 
     local_type, _, component, manager = configured_tts
     local = local_type()
@@ -246,7 +246,8 @@ async def test_invalid_text_fails_before_synthesis_or_delivery(hass, message):
     coord, service = setup(hass)
     with (
         patch(
-            "custom_components.sberhome.voice_commands.async_synthesize", new_callable=AsyncMock
+            "custom_components.sberhome.audio.voice_commands.async_synthesize",
+            new_callable=AsyncMock,
         ) as synth,
         pytest.raises(ServiceValidationError) as raised,
     ):
@@ -265,7 +266,7 @@ async def test_missing_audio_authority_is_reported_before_synthesis(hass, missin
         coord.audio.backend = None
     with (
         patch(
-            "custom_components.sberhome.voice_commands.async_synthesize",
+            "custom_components.sberhome.audio.voice_commands.async_synthesize",
             new_callable=AsyncMock,
             return_value=audio_file(),
         ) as synth,
@@ -285,7 +286,7 @@ async def test_invalid_audio_is_reported_before_delivery(hass):
 
 
 async def test_partial_delivery_retains_success_and_safe_device_error(hass):
-    from custom_components.sberhome.audio import AudioError
+    from custom_components.sberhome.audio.manager import AudioError
 
     coord, service = setup(hass)
 
@@ -323,8 +324,13 @@ async def test_delivery_timeout_cancels_pending_synthesis(hass):
 
     deadline = asyncio.timeout(0)
     with (
-        patch("custom_components.sberhome.voice_commands.async_synthesize", side_effect=synthesize),
-        patch("custom_components.sberhome.voice_commands.asyncio.timeout", return_value=deadline),
+        patch(
+            "custom_components.sberhome.audio.voice_commands.async_synthesize",
+            side_effect=synthesize,
+        ),
+        patch(
+            "custom_components.sberhome.audio.voice_commands.asyncio.timeout", return_value=deadline
+        ),
         pytest.raises(HomeAssistantError) as raised,
     ):
         await service.async_send_text(["speaker1"], "What time is it?")
@@ -350,7 +356,7 @@ async def test_repeatedly_cancelled_close_waits_for_active_command_cleanup(hass)
             cleanup_finished.set()
 
     with patch(
-        "custom_components.sberhome.voice_commands.async_synthesize", side_effect=synthesize
+        "custom_components.sberhome.audio.voice_commands.async_synthesize", side_effect=synthesize
     ):
         sending = asyncio.create_task(service.async_send_text(["speaker1"], "What time is it?"))
         await synthesis_started.wait()
@@ -389,7 +395,7 @@ async def test_hanging_speaker_does_not_hide_successful_delivery(hass):
 
     coord.audio.async_send_voice.side_effect = deliver
     with patch(
-        "custom_components.sberhome.voice_commands.asyncio.timeout",
+        "custom_components.sberhome.audio.voice_commands.asyncio.timeout",
         side_effect=lambda _: timeout(0.1),
     ):
         result = await service.async_send_audio(["speaker1", "speaker2"], audio_file())
@@ -440,13 +446,14 @@ async def test_multiple_ids_for_one_serial_report_each_recipient_without_replayi
 
 
 async def test_coexistence_preflight_fails_before_external_synthesis(hass):
-    from custom_components.sberhome.audio import AudioError
+    from custom_components.sberhome.audio.manager import AudioError
 
     coord, service = setup(hass)
     coord.audio.async_validate_voice_targets.side_effect = AudioError("voice_update_required")
     with (
         patch(
-            "custom_components.sberhome.voice_commands.async_synthesize", new_callable=AsyncMock
+            "custom_components.sberhome.audio.voice_commands.async_synthesize",
+            new_callable=AsyncMock,
         ) as synth,
         pytest.raises(ServiceValidationError) as raised,
     ):

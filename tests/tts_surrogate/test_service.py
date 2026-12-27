@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.tts_surrogate import TtsSurrogateService
 
 
@@ -39,8 +39,8 @@ def coordinator(hass):
 
 
 async def test_pair_is_not_a_speech_destination(hass):
+    from custom_components.sberhome.audio.voice_commands import VoiceCommandService
     from custom_components.sberhome.ttc_surrogate.service import TtcSurrogateService
-    from custom_components.sberhome.voice_commands import VoiceCommandService
     from tests.stereo_fixtures import snapshot
 
     coord = coordinator(hass)
@@ -145,7 +145,7 @@ async def test_home_without_speakers_and_legacy_ensure(hass):
 
 
 async def test_native_transport_error_is_translated_without_scenario_fallback(hass):
-    from custom_components.sberhome.audio import AudioError
+    from custom_components.sberhome.audio.manager import AudioError
 
     coord = coordinator(hass)
     coord.audio.async_speak.side_effect = AudioError("speech_unavailable")

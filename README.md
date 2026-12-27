@@ -1,5 +1,10 @@
 # SberHome for Home Assistant
 
+> [!WARNING]
+> **Бета после большого рефакторинга.** Мы перевели интеграции на общие библиотеки. Возможны «феерические» ошибки 🙂
+>
+> Перед обновлением сделайте резервную копию Home Assistant. Если что-то пошло не так, [создайте issue](https://github.com/dzerik/ha-sberhome/issues/new). Укажите версии HA и интеграции, шаги для воспроизведения и фрагмент лога без личных данных и токенов.
+
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![GitHub Release](https://img.shields.io/github/v/release/dzerik/ha-sberhome)](https://github.com/dzerik/ha-sberhome/releases)
 [![Downloads](https://img.shields.io/github/downloads/dzerik/ha-sberhome/total?color=41BDF5&label=downloads)](https://github.com/dzerik/ha-sberhome/releases)
@@ -52,7 +57,7 @@
 MIT-license). Все endpoint'ы, заголовки, anti-bot `rsa_data` ритуал,
 persistent `X-Device-ID`, шаги refresh-rotation — переиспользованы
 оттуда без изменений по существу; портировано на Python/asyncio и
-интегрировано в общий `aiosber`-стек. Огромная благодарность автору
+интегрировано в общий `salute-client`-стек. Огромная благодарность автору
 открытой реализации — без неё бета-путь не появился бы.
 
 
@@ -591,7 +596,7 @@ rollout, HA-side install не реализован).
 
 ### WebSocket API для custom Lit-cards / panel-extensions
 
-Все API-домены `aiosber` доступны через `coordinator.client`:
+Все API-домены `salute_client.home` доступны через `coordinator.client`:
 
 ```javascript
 // В custom panel или HACS-карте
@@ -1258,15 +1263,27 @@ Developer Tools → Services, без перезапуска HA. Он переч�
 
 ## Архитектура
 
-Проект разделён на два слоя:
+Home Assistant устанавливает библиотеки SberHome из PyPI по версиям в
+`manifest.json`. Для первой установки и обновления зависимостей нужен доступ
+к PyPI. Настройки, учётная запись, привязки устройств и сценарии сохраняются.
 
-### `custom_components/sberhome/aiosber/` — standalone async-ядро
+[salute-mapper](https://pypi.org/project/salute-mapper/) сопоставляет устройства
+с сущностями Home Assistant и использует справочник
+[salute-c2c-spec](https://pypi.org/project/salute-c2c-spec/).
+[salute-scenarios](https://pypi.org/project/salute-scenarios/) разбирает и
+собирает документы редактора сценариев.
 
-Чистый async Python-клиент Sber Gateway API без зависимостей от
-Home Assistant. Готов к выделению в отдельный PyPI-пакет.
+### Облачный клиент и SberCast
+
+SberHome использует модули `home`, `cast` и `audio` из
+[salute-client](https://pypi.org/project/salute-client/).
+Если установлен SBoom, обе интеграции используют общие версии клиента и маппера.
+
+Для [запуска примеров без Home Assistant](examples/README.md) установите пакет
+с группой зависимостей `home` в отдельное окружение Python.
 
 ```python
-from custom_components.sberhome.aiosber import (
+from salute_client.home import (
     SberClient, AttributeValueDto, AttrKey, ColorValue,
 )
 
@@ -1296,7 +1313,7 @@ CLI-примеры в `examples/list_devices.py`, `set_color.py`, `ws_listen.py`
 
 ### `custom_components/sberhome/` — HA-адаптер
 
-Тонкий слой поверх `aiosber/`. **15 платформ**: light, switch, sensor,
+Тонкий слой поверх `salute-client`. **15 платформ**: light, switch, sensor,
 binary_sensor, climate, cover, fan, humidifier, media_player,
 number, select, event, button, vacuum, **update**.
 
@@ -1314,7 +1331,7 @@ flowchart TD
     WS --> Service["IntentService"]
     Service --> Encoder["IntentEncoder"]
     Encoder --> Registry["ActionRegistry · IntentSpec · FieldSpec"]
-    Service --> API["ScenarioAPI · aiosber/api/scenarios.py"]
+    Service --> API["ScenarioAPI · salute_client/home/api/scenarios.py"]
 ```
 
 Добавить новый action_type (например IFTTT-webhook): одна запись в

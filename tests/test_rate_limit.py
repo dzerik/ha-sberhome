@@ -26,18 +26,19 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
-
-from custom_components.sberhome import coordinator as coordinator_module
-from custom_components.sberhome.aiosber.auth import (
+from salute_client.exceptions import NetworkError, RateLimitError
+from salute_client.home.auth import (
     AuthManager,
     CompanionTokens,
     InMemoryTokenStore,
 )
-from custom_components.sberhome.aiosber.exceptions import NetworkError, RateLimitError
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
+from salute_client.home.transport import HttpTransport
+
+from custom_components.sberhome import coordinator as coordinator_module
 from custom_components.sberhome.const import DEFAULT_SCAN_INTERVAL, DOMAIN
-from custom_components.sberhome.coordinator import SberHomeCoordinator, ThrottledPoll
+from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
+from custom_components.sberhome.runtime.polling import RATE_LIMIT_DEFAULT_BACKOFF_SEC, ThrottledPoll
 
 ENTRY_ID = "rate-limit-entry"
 
@@ -281,7 +282,7 @@ async def test_rate_limit_without_retry_after_still_backs_off(
     unsub, after_first = await _throttled_refresh(hass, coordinator, cloud)
 
     # С запасом на опережение планировщика HA и async_fire_time_changed.
-    await _advance(hass, freezer, coordinator_module.RATE_LIMIT_DEFAULT_BACKOFF_SEC - 1.5)
+    await _advance(hass, freezer, RATE_LIMIT_DEFAULT_BACKOFF_SEC - 1.5)
     assert cloud.requests == after_first
     unsub()
 
@@ -423,7 +424,7 @@ async def test_background_poll_is_postponed_not_disabled(coordinator: SberHomeCo
     async def throttled() -> None:
         raise RateLimitError(retry_after=900)
 
-    await coordinator._throttled_poll(poll, throttled)
+    await poll.async_run(throttled)
     assert poll.disabled is False
     assert poll.last_error is None
     assert poll.last_poll_at is not None
@@ -451,15 +452,31 @@ async def test_discovery_stops_on_rate_limit_and_is_postponed(
     assert coordinator._discover_poll.due(now + 299) is False
 
 
-async def test_staros_poll_respects_retry_after(coordinator: SberHomeCoordinator) -> None:
-    coordinator._staros_api = MagicMock()
-    coordinator._staros_poll.disabled = False
-    coordinator._staros_poll.interval = 60
-    coordinator._refresh_staros = AsyncMock(side_effect=RateLimitError(retry_after=500))
+async def test_staros_poll_respects_retry_after() -> None:
+    from custom_components.sberhome.runtime.staros import StarosSettings
 
-    await coordinator._maybe_poll_staros()
+    api = AsyncMock()
+    api.list_devices.side_effect = RateLimitError(retry_after=500)
+    settings = StarosSettings(api, on_change=MagicMock())
+    settings.poll.interval = 60
+    await settings.async_poll()
 
-    now = coordinator._staros_poll.last_poll_at
-    assert coordinator._staros_api is not None
-    assert coordinator._staros_poll.due(now + 61) is False
-    assert coordinator._staros_poll.due(now + 501) is True
+    now = settings.poll.last_poll_at
+    assert settings.available
+    assert settings.poll.due(now + 61) is False
+    assert settings.poll.due(now + 501) is True
+
+
+async def test_poll_waits_for_retry_after_and_preserves_normal_interval(freezer):
+    """A throttled endpoint resumes once, without starting a burst of requests."""
+    refresh = AsyncMock(side_effect=[RateLimitError(retry_after=90), None])
+    poll = ThrottledPoll(60, "Scenario")
+
+    await poll.async_run(refresh)
+    freezer.tick(61)
+    await poll.async_run(refresh)
+    refresh.assert_awaited_once()
+    freezer.tick(30)
+    await poll.async_run(refresh)
+    await poll.async_run(refresh)
+    assert refresh.await_count == 2

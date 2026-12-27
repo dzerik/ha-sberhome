@@ -27,11 +27,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.home.auth import SberIdTokens
+from salute_client.home.const import AUTH_METHOD_SBERID
 
-from custom_components.sberhome.aiosber.auth import SberIdTokens
-from custom_components.sberhome.aiosber.const import AUTH_METHOD_SBERID
 from custom_components.sberhome.const import CONF_AUTH_METHOD, CONF_TOKEN, DOMAIN
-from custom_components.sberhome.single_entry import (
+from custom_components.sberhome.monitoring.single_entry import (
     ISSUE_ID,
     async_setup_multiple_entries_issue,
     async_update_multiple_entries_issue,
@@ -339,7 +339,7 @@ async def test_issue_ignores_other_domains(hass: HomeAssistant) -> None:
     other.add_to_hass(hass)
 
     with patch(
-        "custom_components.sberhome.single_entry.async_update_multiple_entries_issue"
+        "custom_components.sberhome.monitoring.single_entry.async_update_multiple_entries_issue"
     ) as update:
         other.mock_state(hass, ConfigEntryState.LOADED)
 

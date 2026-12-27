@@ -1,4 +1,4 @@
-"""Tests for SberHome humidifier platform — sbermap-driven (PR #6 + bidirectional PR #9).
+"""Tests for SberHome humidifier platform.
 
 Проверяем:
 - создание entities из coordinator.entities (Platform.HUMIDIFIER);
@@ -15,11 +15,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.components.humidifier import HumidifierEntityFeature
 from homeassistant.const import STATE_OFF, Platform
+from salute_client.home.dto import AttributeValueDto
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
+from custom_components.sberhome.adapters.entities import HaEntityData
 from custom_components.sberhome.humidifier import SberSbermapHumidifier, async_setup_entry
-from custom_components.sberhome.sbermap import HaEntityData
 
 from .conftest import build_coordinator_caches
 
@@ -201,6 +201,14 @@ class TestCommands:
     @pytest.fixture
     def entity(self, coord):
         return _humidifier_entity(coord, "hum_1")
+
+    @pytest.mark.asyncio
+    async def test_unavailable_command_is_rejected_before_delivery(self, coord, entity):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with pytest.raises(HomeAssistantError):
+            await entity.async_set_humidity(85)
+        coord.async_send_device_state.assert_not_awaited()
 
     async def test_set_humidity(self, coord, entity):
         await entity.async_set_humidity(60)

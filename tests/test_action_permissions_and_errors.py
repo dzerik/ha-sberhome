@@ -26,14 +26,7 @@ from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.sberhome import (
-    RAW_STATE_MAX_BYTES,
-    RAW_STATE_MAX_ITEMS,
-    _async_register_services,
-)
-from custom_components.sberhome.aiosber.dto.values import AttributeValueDto, AttributeValueType
-from custom_components.sberhome.aiosber.exceptions import (
+from salute_client.exceptions import (
     ApiError,
     AuthError,
     InvalidGrant,
@@ -42,8 +35,18 @@ from custom_components.sberhome.aiosber.exceptions import (
     RateLimitError,
     RequestUnauthorized,
 )
+from salute_client.home.dto.values import (
+    AttributeValueDto,
+    AttributeValueType,
+)
+
 from custom_components.sberhome.const import CONF_AUTH_METHOD, CONF_TOKEN, DOMAIN
 from custom_components.sberhome.entity import SberBaseEntity
+from custom_components.sberhome.runtime.services import (
+    RAW_STATE_MAX_BYTES,
+    RAW_STATE_MAX_ITEMS,
+    async_register_services,
+)
 
 from .conftest import MOCK_DEVICE_LIGHT
 from .test_entity import _make_coordinator
@@ -103,7 +106,7 @@ def loaded_coordinator(hass: HomeAssistant) -> Iterator[MagicMock]:
 async def test_admin_services_reject_non_admin(
     hass: HomeAssistant, loaded_coordinator: MagicMock, service: str, data: dict[str, Any]
 ) -> None:
-    _async_register_services(hass)
+    async_register_services(hass)
     context = await _context(hass, admin=False)
 
     with pytest.raises(Unauthorized):
@@ -116,7 +119,7 @@ async def test_admin_services_reject_non_admin(
 async def test_send_raw_command_allowed_for_admin(
     hass: HomeAssistant, loaded_coordinator: MagicMock
 ) -> None:
-    _async_register_services(hass)
+    async_register_services(hass)
     context = await _context(hass, admin=True)
 
     result = await hass.services.async_call(
@@ -140,7 +143,7 @@ async def test_non_mutating_or_entity_equivalent_services_stay_open(
     hass: HomeAssistant, loaded_coordinator: MagicMock, service: str
 ) -> None:
     """refresh только опрашивает, tts/ttc дублируют notify-сущности — прав админа не требуют."""
-    _async_register_services(hass)
+    async_register_services(hass)
     context = await _context(hass, admin=False)
     data = {"message": "hi"} if service != "refresh" else {}
 
@@ -189,7 +192,7 @@ async def test_non_mutating_or_entity_equivalent_services_stay_open(
 async def test_send_raw_command_rejects_invalid_payload(
     hass: HomeAssistant, loaded_coordinator: MagicMock, data: dict[str, Any]
 ) -> None:
-    _async_register_services(hass)
+    async_register_services(hass)
     context = await _context(hass, admin=True)
 
     with pytest.raises(vol.Invalid):
@@ -202,7 +205,7 @@ async def test_send_raw_command_rejects_invalid_payload(
 async def test_send_raw_command_accepts_json_string(
     hass: HomeAssistant, loaded_coordinator: MagicMock
 ) -> None:
-    _async_register_services(hass)
+    async_register_services(hass)
     context = await _context(hass, admin=True)
 
     await hass.services.async_call(
@@ -299,8 +302,10 @@ async def test_non_cloud_errors_are_not_masked(hass: HomeAssistant) -> None:
 
 def _direct_cloud_actions(coordinator: MagicMock) -> list[tuple[str, Any]]:
     """Действия сущностей, которые ходят в облако мимо `_async_send_attrs`."""
-    from custom_components.sberhome.aiosber.dto import IndicatorColor
+    from salute_client.home.dto import IndicatorColor
+
     from custom_components.sberhome.button import SberScenarioButton
+    from custom_components.sberhome.devices.switch_groups import SberGroupSwitch
     from custom_components.sberhome.light import SberIndicatorLight
     from custom_components.sberhome.notify import SberHomeTtcNotify, SberHomeTtsNotify
     from custom_components.sberhome.switch import (
@@ -308,7 +313,6 @@ def _direct_cloud_actions(coordinator: MagicMock) -> list[tuple[str, Any]]:
         SberScenarioActiveSwitch,
         SberStarosSettingSwitch,
     )
-    from custom_components.sberhome.switch_groups import SberGroupSwitch
 
     home = MagicMock(id="H1")
     home.name = "Дом"
@@ -410,8 +414,10 @@ def _scenario_coordinator(
     """
     import time
 
-    from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
-    from custom_components.sberhome.coordinator import SberHomeCoordinator, ThrottledPoll
+    from salute_client.home.dto.scenario import ScenarioDto
+
+    from custom_components.sberhome.coordinator import SberHomeCoordinator
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     denied = RequestUnauthorized("Unauthorized after refresh: POST /scenario/v2/scenario/s1/run")
     api = MagicMock()
@@ -437,7 +443,6 @@ def _scenario_coordinator(
     for name in (
         "_ensure_homes",
         "_refresh_scenarios",
-        "_throttled_poll",
         "_maybe_poll_scenarios",
         "async_refresh_scenarios",
         "async_execute_scenario",

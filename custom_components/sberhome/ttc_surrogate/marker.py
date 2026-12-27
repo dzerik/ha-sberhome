@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..aiosber.dto.scenario import ScenarioDto
+    from salute_client.home.dto.scenario import ScenarioDto
 
 MARKER_PREFIX = "🤖 HA TTC surrogate (sberhome): home_id="
 NAME_PREFIX = "Sber TTC surrogate"

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.cast import CastAuthError, CastCertificateError
 
-from custom_components.sberhome.audio import AudioError, SpeakerAudioManager
+from custom_components.sberhome.audio.manager import AudioError, SpeakerAudioManager
 
 SECRET = "https://private.test/audio?token=do-not-expose-this-token"
 
@@ -239,7 +240,6 @@ async def test_filter_property_excludes_unselected_and_incomplete_devices(runtim
 async def test_enable_failure_is_safe_and_does_not_persist_opt_in(
     runtime_factory, stage, code, caplog, product
 ):
-    from custom_components.sberhome.aiosber.sbercast import CastCertificateError
 
     device = SimpleNamespace(serial="SN1", product=product, canonical_id=f"{product}_SN1")
     env = runtime_factory(
@@ -420,7 +420,7 @@ async def test_stop_during_startup_cannot_leave_late_start_or_hanging_caller(run
     ],
 )
 async def test_discovery_requires_exact_identity_port_and_ipv4(hass, monkeypatch, info, code):
-    from custom_components.sberhome.audio import async_resolve_speaker
+    from custom_components.sberhome.audio.manager import async_resolve_speaker
 
     device = SimpleNamespace(serial="SN1", product="sberboom-r2", canonical_id="sberboom-r2_SN1")
     record = (
@@ -511,8 +511,46 @@ async def test_play_waiting_for_config_lock_cannot_spawn_after_close(runtime_fac
     assert env.owner.states["SN1"].state == "idle"
 
 
+@pytest.mark.parametrize(
+    ("error_type", "code"),
+    [
+        (CastAuthError, "audio_auth_required"),
+        (CastCertificateError, "audio_certificate_mismatch"),
+    ],
+)
+async def test_speech_invalidates_failed_client_credentials(
+    runtime_factory, caplog, error_type, code
+):
+    env = runtime_factory()
+    env.backend.async_devices.side_effect = error_type(SECRET)
+    env.backend.invalidate = Mock()
+
+    with pytest.raises(AudioError) as raised:
+        await env.owner.async_speak("SN1", "Hello")
+
+    assert raised.value.code == code
+    env.backend.invalidate.assert_called_once_with()
+    assert not env.sessions
+    assert SECRET not in str(raised.value) + repr(env.owner.status()) + caplog.text
+
+
+async def test_invalid_speech_is_rejected_before_device_lookup(runtime_factory):
+    env = runtime_factory()
+    with pytest.raises(AudioError, match="speech_invalid_message"):
+        await env.owner.async_speak("SN1", "")
+    env.backend.async_devices.assert_not_awaited()
+
+
+async def test_voice_validation_translates_client_auth_error(runtime_factory, caplog):
+    env = runtime_factory()
+    env.backend.async_devices.side_effect = CastAuthError(SECRET)
+    with pytest.raises(AudioError, match="audio_auth_required") as raised:
+        await env.owner.async_validate_voice_targets(["SN1"])
+    assert not env.sessions
+    assert SECRET not in str(raised.value) + caplog.text
+
+
 async def test_backend_auth_failure_has_auth_required_code(runtime_factory, caplog):
-    from custom_components.sberhome.aiosber.sbercast import CastAuthError
 
     env = runtime_factory()
     env.backend.async_devices.side_effect = CastAuthError(SECRET)
@@ -523,7 +561,6 @@ async def test_backend_auth_failure_has_auth_required_code(runtime_factory, capl
 
 
 async def test_certificate_mismatch_refreshes_trusted_backend_on_next_attempt(runtime_factory):
-    from custom_components.sberhome.aiosber.sbercast import CastCertificateError
 
     env = runtime_factory()
     generation = 0
@@ -578,7 +615,7 @@ async def test_saved_enabled_unavailable_peer_keeps_option_and_safe_error(runtim
 async def test_default_session_factory_probes_and_closes_without_starting_udp(
     runtime_factory, monkeypatch
 ):
-    from custom_components.sberhome.aiosber.sbercast import SberCastSession
+    from salute_client.cast import SberCastSession
 
     env = runtime_factory()
     websocket = SimpleNamespace(close=AsyncMock())
@@ -644,7 +681,7 @@ async def test_startup_deadline_stops_pending_preparation(runtime_factory, monke
         return await real_wait_for(awaitable, timeout=0.01 if timeout == 30 else timeout)
 
     monkeypatch.setattr(
-        "custom_components.sberhome.audio.asyncio.wait_for", shorter_startup_deadline
+        "custom_components.sberhome.audio.manager.asyncio.wait_for", shorter_startup_deadline
     )
     with pytest.raises(AudioError, match="audio_playback_failed"):
         await env.owner.async_play("SN1", "https://example.test/track")
@@ -752,7 +789,7 @@ async def test_source_failure_allows_next_playback(runtime_factory):
 
 
 async def test_transport_warning_exposes_only_safe_failure_metadata(runtime_factory, caplog):
-    from custom_components.sberhome.aiosber.sbercast.session import CastTransportError
+    from salute_client.cast.session import CastTransportError
 
     env = runtime_factory(options={"audio_output": {"SN1": True}})
     env.playback_error = CastTransportError.from_error(ConnectionRefusedError(111, SECRET))
@@ -763,7 +800,7 @@ async def test_transport_warning_exposes_only_safe_failure_metadata(runtime_fact
 
 
 async def test_failed_track_diagnostic_survives_silent_connectivity_check(runtime_factory, caplog):
-    from custom_components.sberhome.aiosber.sbercast import CastProtocolError
+    from salute_client.cast import CastProtocolError
 
     env = runtime_factory(options={"audio_output": {"SN1": True}})
     env.playback_error = CastProtocolError(SECRET)
@@ -782,7 +819,7 @@ async def test_failed_track_diagnostic_survives_silent_connectivity_check(runtim
 async def test_clock_warning_keeps_relative_failure_evidence_without_message(
     runtime_factory, caplog
 ):
-    from custom_components.sberhome.aiosber.sbercast.errors import CastClockError
+    from salute_client.cast.errors import CastClockError
 
     env = runtime_factory(options={"audio_output": {"SN1": True}})
     env.playback_error = CastClockError(

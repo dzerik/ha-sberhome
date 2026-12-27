@@ -1,7 +1,7 @@
 """Command-tracker WebSocket endpoints (DevTools #4).
 
 Frontend counterpart to
-:mod:`custom_components.sberhome.command_tracker`.  Returns snapshots
+:mod:`custom_components.sberhome.runtime.command_tracker`.  Returns snapshots
 and streams live command lifecycle events so the DevTools tab can
 surface silent rejections the moment the timeout hits.
 """

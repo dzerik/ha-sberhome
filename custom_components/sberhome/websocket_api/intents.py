@@ -25,9 +25,9 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
+from salute_client.exceptions import ApiError
+from salute_mapper.gateway_entities import resolve_device_category
 
-from ..action_errors import async_error_message, async_translate_cloud_errors
-from ..aiosber.exceptions import ApiError
 from ..const import DOMAIN
 from ..intents import (
     IntentService,
@@ -36,7 +36,7 @@ from ..intents import (
 )
 from ..intents.preview import preview_intent
 from ..intents.service import IntentHistory
-from ..sbermap import resolve_device_category
+from ..runtime.action_errors import async_error_message, async_translate_cloud_errors
 from ._common import get_coordinator
 
 
@@ -83,7 +83,8 @@ def _panel_spec(spec: IntentSpec) -> dict[str, Any]:
     return {
         **spec.to_dict(),
         "raw_extras": {
-            key: spec.raw_extras[key] for key in ("timezone", "image") if key in spec.raw_extras
+            **{k: spec.raw_extras[k] for k in ("timezone", "image") if k in spec.raw_extras},
+            **({"_source_id": spec.id} if spec.id else {}),
         },
         "faulty": bool(spec.raw_extras.get("is_faulty")),
     }
@@ -198,6 +199,7 @@ async def ws_update_intent(
         return
     spec = IntentSpec.from_dict(msg["spec"])
     try:
+        spec.raw_extras.setdefault("_source_id", msg["intent_id"])
         result = await service.update_intent(msg["intent_id"], spec)
     except Exception as err:
         connection.send_error(msg["id"], "update_failed", await async_error_message(hass, err))

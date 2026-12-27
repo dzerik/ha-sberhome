@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.sberhome.const import CONF_ENABLED_DEVICE_UIDS, DOMAIN
-from custom_components.sberhome.intent_dispatcher import EVENT_SBERHOME_INTENT
+from custom_components.sberhome.intents.dispatcher import EVENT_SBERHOME_INTENT
 
 from .fake_cloud import FakeSberCloud, device
 

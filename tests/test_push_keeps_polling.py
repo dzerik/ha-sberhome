@@ -20,16 +20,16 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
+from salute_client.home import SocketMessageDto
+from salute_client.home.auth import AuthManager
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.dto.state import AttributeValueDto, StateDto
+from salute_client.home.dto.values import AttributeValueType
+from salute_client.home.transport import HttpTransport
 
-from custom_components.sberhome.aiosber import SocketMessageDto
-from custom_components.sberhome.aiosber.auth import AuthManager
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.dto.state import AttributeValueDto, StateDto
-from custom_components.sberhome.aiosber.dto.values import AttributeValueType
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
 from custom_components.sberhome.const import DOMAIN, WS_CONNECTED_SCAN_INTERVAL
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
 
 DEVICE_ID = "dev-1"
 WS_INTERVAL = timedelta(seconds=WS_CONNECTED_SCAN_INTERVAL)

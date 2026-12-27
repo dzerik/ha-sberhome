@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from custom_components.sberhome.conflict import (
+from custom_components.sberhome.const import DOMAIN
+from custom_components.sberhome.monitoring.conflict import (
     CONFLICTING_DOMAINS,
     ISSUE_ID,
     async_update_conflict_issue,
     detect_conflicts,
 )
-from custom_components.sberhome.const import DOMAIN
 
 
 def _hass_with_entries(entries_by_domain: dict[str, list]) -> MagicMock:
@@ -39,8 +39,8 @@ def test_detect_conflicts_ignores_empty_entry_list():
 def test_update_conflict_issue_creates_when_conflict():
     hass = _hass_with_entries({"sberdevices": [MagicMock()]})
     with (
-        patch("custom_components.sberhome.conflict.ir.async_create_issue") as create,
-        patch("custom_components.sberhome.conflict.ir.async_delete_issue") as delete,
+        patch("custom_components.sberhome.monitoring.conflict.ir.async_create_issue") as create,
+        patch("custom_components.sberhome.monitoring.conflict.ir.async_delete_issue") as delete,
     ):
         result = async_update_conflict_issue(hass)
 
@@ -56,8 +56,8 @@ def test_update_conflict_issue_creates_when_conflict():
 def test_update_conflict_issue_deletes_when_no_conflict():
     hass = _hass_with_entries({})
     with (
-        patch("custom_components.sberhome.conflict.ir.async_create_issue") as create,
-        patch("custom_components.sberhome.conflict.ir.async_delete_issue") as delete,
+        patch("custom_components.sberhome.monitoring.conflict.ir.async_create_issue") as create,
+        patch("custom_components.sberhome.monitoring.conflict.ir.async_delete_issue") as delete,
     ):
         result = async_update_conflict_issue(hass)
 

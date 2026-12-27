@@ -9,8 +9,8 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from salute_mapper.gateway_entities import resolve_device_category
 
-from ..sbermap import resolve_device_category
 from ._common import find_ha_device, get_coordinator
 
 

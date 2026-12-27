@@ -8,14 +8,14 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from custom_components.sberhome.aiosber.dto import DeviceDto
-from custom_components.sberhome.aiosber.dto.union import (
+from salute_client.home.dto import DeviceDto
+from salute_client.home.dto.union import (
     UnionDto,
     UnionTreeDto,
     UnionType,
 )
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
+from salute_client.home.service.state_cache import StateCache
+
 from custom_components.sberhome.websocket_api.rooms import ws_get_homes, ws_get_rooms
 
 

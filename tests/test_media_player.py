@@ -1,4 +1,4 @@
-"""Tests for the SberHome media_player platform — sbermap-driven (PR #7)."""
+"""Tests for the SberHome media_player platform."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
 )
 from homeassistant.const import Platform
+from salute_mapper.media import TV_SOURCES
 
 from custom_components.sberhome.media_player import (
     SberSbermapMediaPlayer,
     async_setup_entry,
 )
-from custom_components.sberhome.sbermap import TV_SOURCES
 from tests.conftest import build_coordinator_caches
 
 MOCK_DEVICE_TV_ON = {
@@ -51,7 +51,7 @@ MOCK_DEVICE_TV_OFF = {
 
 
 def _make_coordinator(raw_devices: dict) -> MagicMock:
-    """Coordinator-like MagicMock с sbermap-кэшами и AsyncMock на отправку команд."""
+    """Coordinator-like MagicMock с кэшами сущностей и AsyncMock на отправку команд."""
     coord = MagicMock()
     coord.data = raw_devices
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)
@@ -133,7 +133,7 @@ class TestMediaPlayerState:
 
 
 class TestMediaPlayerCommands:
-    """Write path: команды строятся sbermap-билдерами и уходят координатору."""
+    """Write path: команды строятся маппером Gateway и уходят координатору."""
 
     @pytest.fixture
     def coordinator(self):
@@ -184,6 +184,14 @@ class TestMediaPlayerCommands:
         await entity.async_mute_volume(True)
         _, sent = self._sent(coordinator)
         assert sent["mute"].bool_value is True
+
+    @pytest.mark.asyncio
+    async def test_unavailable_command_is_rejected_before_delivery(self, coordinator, entity):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with pytest.raises(HomeAssistantError):
+            await entity.async_select_source("missing")
+        coordinator.async_send_device_state.assert_not_awaited()
 
     async def test_select_source(self, coordinator, entity):
         """select_source → enum source."""

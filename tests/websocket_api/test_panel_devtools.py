@@ -9,6 +9,7 @@ import httpx
 from homeassistant.core import HomeAssistant
 
 from custom_components.sberhome.const import CONF_ENABLED_DEVICE_UIDS
+from tests.registry_helpers import light_state
 
 from ..fake_cloud import FakeSberCloud, device
 from .conftest import Panel
@@ -42,7 +43,7 @@ async def test_message_log_streams_injected_push_and_clears(
     assert live["message"]["direction"] == "replay"
     assert live["message"]["device_id"] == "lamp"
     # Инъекция проходит тем же путём, что и настоящий push.
-    assert hass.states.get("light.lamp").state == "on"
+    assert light_state(hass, "lamp").state == "on"
 
     log = await panel("message_log")
     assert [m["topic"] for m in log["result"]["messages"]] == ["DEVICE_STATE"]
@@ -86,7 +87,9 @@ async def test_inject_reports_payload_the_handlers_cannot_apply(
 ) -> None:
     """Payload, на котором разбор состояния падает, возвращает ошибку, а не таймаут."""
     fake_cloud.devices = [device("ac", image_set_type="hvac_ac")]
-    await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: ["SN-ac"]})
+    entry = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: ["SN-ac"]})
+    cache = entry.runtime_data.state_cache
+    before = cache.get_device("ac").to_dict()
     broken = _state_push("ac", {"key": "temperature", "type": "INTEGER", "integer_value": "zz"})
 
     inject = await panel("inject_ws_message", payload=broken)
@@ -94,6 +97,7 @@ async def test_inject_reports_payload_the_handlers_cannot_apply(
 
     assert inject["error"]["code"] == "inject_failed"
     assert replay["error"]["code"] == "replay_failed"
+    assert cache.get_device("ac").to_dict() == before
 
 
 async def test_validation_issues_stream_snapshot_and_clear(

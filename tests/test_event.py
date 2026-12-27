@@ -1,4 +1,4 @@
-"""Tests for SberHome event platform — sbermap-driven (PR #7)."""
+"""Tests for SberHome event platform."""
 
 from __future__ import annotations
 
@@ -55,7 +55,8 @@ class TestAsyncSetupEntry:
 
 from types import SimpleNamespace  # noqa: E402
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto  # noqa: E402
+from salute_client.home.dto.scenario import ScenarioDto  # noqa: E402
+
 from custom_components.sberhome.event import SberScenarioEvent  # noqa: E402
 
 

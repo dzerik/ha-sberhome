@@ -2,7 +2,7 @@
 
 Flow проходит через настоящий менеджер flow Home Assistant, а облако Сбера
 подменено на уровне HTTP (``httpx.MockTransport``): вход по Сбер ID и по SMS,
-обмен токенов и проверочный запрос к шлюзу выполняет код aiosber. Фикстура
+обмен токенов и проверочный запрос к шлюзу выполняет код salute-client. Фикстура
 ``cloud`` запоминает каждый httpx-клиент, созданный flow, и после теста
 проверяет, что все они закрыты.
 """
@@ -25,12 +25,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers.network import NoURLAvailableError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.sberhome._ha_token_store import (
-    CONF_COMPANION_TOKENS,
-    CONF_CSAFRONT_TOKENS,
-)
-from custom_components.sberhome.aiosber.const import (
+from salute_client.exceptions import AuthError
+from salute_client.home.const import (
     AUTH_METHOD_CSAFRONT,
     AUTH_METHOD_SBERID,
     COMPANION_BASE_URL,
@@ -42,8 +38,12 @@ from custom_components.sberhome.aiosber.const import (
     GATEWAY_BASE_URL,
     TOKEN_ENDPOINT,
 )
-from custom_components.sberhome.aiosber.exceptions import AuthError
-from custom_components.sberhome.auth_state import pending_auth_flows
+
+from custom_components.sberhome.auth.state import pending_auth_flows
+from custom_components.sberhome.auth.token_store import (
+    CONF_COMPANION_TOKENS,
+    CONF_CSAFRONT_TOKENS,
+)
 from custom_components.sberhome.config_flow import (
     ConfigFlow,
     SberHomeOptionsFlow,

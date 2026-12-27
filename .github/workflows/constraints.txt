@@ -4,11 +4,9 @@
 # Adding a tool here pins its version across every CI job that uses
 # `--constraint=` against this file. Keep entries narrow and justified.
 
-# pytest-homeassistant-custom-component >= 0.13.317 requires Python >= 3.14,
-# which breaks the 3.12/3.13 legs of our matrix. 0.13.316 is the last release
-# that installs on both 3.12 and 3.13.
-pytest-homeassistant-custom-component<=0.13.316
+# 3.13 tests the minimum supported HA. The plugin pins the matching HA core.
+pytest-homeassistant-custom-component==0.13.316 ; python_version < '3.14'
+pytest-homeassistant-custom-component==0.13.375 ; python_version >= '3.14'
 
-# Type checker for the `typecheck` job. Pinned: a new mypy release adds checks
-# and would break CI without any change in our code — bump deliberately.
-mypy==2.3.1
+ruff==0.17.8
+mypy==2.5.0

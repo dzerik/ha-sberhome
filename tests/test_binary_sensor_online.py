@@ -1,4 +1,4 @@
-"""Tests for binary_sensor connectivity (hub/intercom online) — sbermap-driven."""
+"""Tests for binary_sensor connectivity (hub/intercom online)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def coordinator(mock_devices_extra):
 
 
 class TestHubOnlineBinarySensor:
-    """Hub primary binary_sensor — online через sbermap (BinarySensorDeviceClass.CONNECTIVITY)."""
+    """Hub primary binary_sensor — online через Gateway (BinarySensorDeviceClass.CONNECTIVITY)."""
 
     @pytest.fixture
     def entity(self, coordinator):
