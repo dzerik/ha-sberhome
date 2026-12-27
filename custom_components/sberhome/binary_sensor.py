@@ -16,7 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
-from .entity import SberBaseEntity
+from .entity import SberBaseEntity, supports_sub_pairing
 from .sbermap import HaEntityData
 from .stereo_entities import async_setup_stereo_entities
 
@@ -35,6 +35,9 @@ async def async_setup_entry(
         for ent in ha_entities:
             if ent.platform is Platform.BINARY_SENSOR and ent.sber_category != "sber_stereo_pair":
                 entities.append(SberSbermapBinarySensor(coordinator, device_id, ent))
+    for device_id, dto in coordinator.enabled_devices.items():
+        if supports_sub_pairing(dto):
+            entities.append(SberHubPairing(coordinator, device_id))
     # Sber-wide "at_home" — глобальная переменная, читаемая через
     # /scenario/v2/home/variable/at_home. Прикрепляется к virtual
     # device-group "Sber Scenarios" (тот же что для scenario buttons).
@@ -42,6 +45,22 @@ async def async_setup_entry(
         entities.append(SberAtHomeBinarySensor(coordinator, home["id"], home["name"]))
     async_add_entities(entities)
     async_setup_stereo_entities(entry, Platform.BINARY_SENSOR, async_add_entities)
+
+
+class SberHubPairing(SberBaseEntity, BinarySensorEntity):
+    """Report Gateway pairing without requesting or initiating discovery."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:access-point-plus"
+
+    def __init__(self, coordinator: SberHomeCoordinator, device_id: str) -> None:
+        super().__init__(coordinator, device_id, "sub_pairing")
+
+    @property
+    def is_on(self) -> bool | None:
+        dto = self._device_dto
+        state = dto.reported("sub_pairing") if dto else None
+        return state.bool_value if state and state.type == "BOOL" else None
 
 
 class SberSbermapBinarySensor(SberBaseEntity, BinarySensorEntity):

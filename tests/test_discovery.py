@@ -173,3 +173,46 @@ async def test_maybe_poll_discovery_skips_failing_devices():
     # hub-1 пропущен, hub-2 в результате.
     assert coord.discovery_info == {"hub-2": {"devices": [{"id": "good-1"}]}}
     assert coord._discover_poll.disabled is False
+
+
+@pytest.mark.asyncio
+async def test_gateway_hub_telemetry_respects_selection_and_tracks_state():
+    """Aura sends numeric strings and its call to pair is only a reported flag."""
+    from custom_components.sberhome import binary_sensor, sensor
+
+    def hub(count, pairing):
+        return DeviceDto.from_dict(
+            {
+                "id": "hub-1",
+                "categories": ["default"],
+                "children": {"count": str(count), "limit": "128"},
+                "attributes": [{"key": "sub_pairing", "type": "BOOL", "endpoints": ["2"]}],
+                "reported_state": [{"key": "sub_pairing", "type": "BOOL", "bool_value": pairing}],
+            }
+        )
+
+    coord = _coord()
+    coord.devices = {"hub-1": hub(0, False), "other": DeviceDto(id="other")}
+    coord.state_cache.get_device.side_effect = coord.devices.get
+    coord.entities = {}
+    coord.homes = []
+    coord._hub_device_ids.return_value = []
+    entry = MagicMock(runtime_data=coord)
+    result = []
+    for enabled in (set(), {"hub-1"}):
+        coord.enabled_devices = {key: coord.devices[key] for key in enabled}
+        await sensor.async_setup_entry(MagicMock(), entry, result.extend)
+        await binary_sensor.async_setup_entry(MagicMock(), entry, result.extend)
+        if not enabled:
+            assert not result
+    assert {e.unique_id for e in result} == {"hub-1_subdevice_count", "hub-1_sub_pairing"}
+    counter, pairing = result
+    assert counter.native_value == 0
+    assert counter.extra_state_attributes["limit"] == 128
+    assert pairing.is_on is False
+    coord.devices["hub-1"] = hub(3, True)
+    assert counter.native_value == 3
+    assert pairing.is_on is True
+    coord.devices["hub-1"] = DeviceDto(id="hub-1")
+    assert pairing.is_on is None
+    assert counter.native_value is None
