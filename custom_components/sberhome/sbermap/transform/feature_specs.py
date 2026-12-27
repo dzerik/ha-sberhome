@@ -19,9 +19,6 @@ from dataclasses import dataclass
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
-    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
-    CONCENTRATION_MILLIGRAMS_PER_CUBIC_METER,
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
     EntityCategory,
     Platform,
@@ -31,6 +28,23 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
 )
+
+try:
+    from homeassistant.const import UnitOfDensity, UnitOfRatio
+
+    _CONCENTRATION_UG_M3: str = UnitOfDensity.MICROGRAMS_PER_CUBIC_METER
+    _CONCENTRATION_MG_M3: str = UnitOfDensity.MILLIGRAMS_PER_CUBIC_METER
+    _CONCENTRATION_PPM: str = UnitOfRatio.PARTS_PER_MILLION
+except ImportError:  # HA < 2026.8
+    from homeassistant.const import (
+        CONCENTRATION_MICROGRAMS_PER_CUBIC_METER as _CONCENTRATION_UG_M3,
+    )
+    from homeassistant.const import (
+        CONCENTRATION_MILLIGRAMS_PER_CUBIC_METER as _CONCENTRATION_MG_M3,
+    )
+    from homeassistant.const import (
+        CONCENTRATION_PARTS_PER_MILLION as _CONCENTRATION_PPM,
+    )
 
 from .feature_codecs import (
     CURRENT_MILLIAMPS_CODEC,
@@ -266,35 +280,35 @@ FEATURE_SPECS: dict[str, FeatureSpec] = {
     "co2": FeatureSpec(
         platform=Platform.SENSOR,
         codec=IntegerCodec(
-            unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+            unit_of_measurement=_CONCENTRATION_PPM,
             device_class=SensorDeviceClass.CO2,
         ),
     ),
     "pm1_0": FeatureSpec(
         platform=Platform.SENSOR,
         codec=IntegerCodec(
-            unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+            unit_of_measurement=_CONCENTRATION_UG_M3,
             device_class=SensorDeviceClass.PM1,
         ),
     ),
     "pm2_5": FeatureSpec(
         platform=Platform.SENSOR,
         codec=IntegerCodec(
-            unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+            unit_of_measurement=_CONCENTRATION_UG_M3,
             device_class=SensorDeviceClass.PM25,
         ),
     ),
     "pm10": FeatureSpec(
         platform=Platform.SENSOR,
         codec=IntegerCodec(
-            unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+            unit_of_measurement=_CONCENTRATION_UG_M3,
             device_class=SensorDeviceClass.PM10,
         ),
     ),
     "tvoc_float": FeatureSpec(
         platform=Platform.SENSOR,
         codec=FloatCodec(
-            unit_of_measurement=CONCENTRATION_MILLIGRAMS_PER_CUBIC_METER,
+            unit_of_measurement=_CONCENTRATION_MG_M3,
             device_class=SensorDeviceClass.VOLATILE_ORGANIC_COMPOUNDS,
             suggested_display_precision=2,
         ),
@@ -304,7 +318,7 @@ FEATURE_SPECS: dict[str, FeatureSpec] = {
     "hcho_float": FeatureSpec(
         platform=Platform.SENSOR,
         codec=FloatCodec(
-            unit_of_measurement=CONCENTRATION_MILLIGRAMS_PER_CUBIC_METER,
+            unit_of_measurement=_CONCENTRATION_MG_M3,
             suggested_display_precision=3,
         ),
     ),
