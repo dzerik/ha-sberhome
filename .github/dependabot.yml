@@ -7,6 +7,9 @@ updates:
   - package-ecosystem: "pip"
     directories: ["/", "/.github"]
     versioning-strategy: increase-if-necessary
+    # These pins reproduce the oldest supported HA. Change them with the HA baseline.
+    exclude-paths:
+      - "workflows/constraints-ha-2026.2.3.txt"
     schedule:
       interval: "weekly"
       day: "monday"
