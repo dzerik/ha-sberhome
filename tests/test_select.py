@@ -1,8 +1,8 @@
-"""Tests for the SberHome select platform — sbermap-driven (PR #7).
+"""Tests for the SberHome select platform.
 
 Enum-fallback из кэша /devices/enums покрыт отдельно в
 tests/test_select_enum_fallback.py — здесь базовое поведение:
-создание, options из FeatureSpec, current_option, async_select_option.
+создание, options из FeatureRule, current_option, async_select_option.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from homeassistant.const import EntityCategory, Platform
 from custom_components.sberhome.select import SberSbermapSelect, async_setup_entry
 from tests.conftest import build_coordinator_caches
 
-# Пылесос: SELECT-фича vacuum_cleaner_program с options из FeatureSpec.
+# Пылесос: SELECT-фича vacuum_cleaner_program с options из FeatureRule.
 MOCK_DEVICE_VACUUM_PROGRAM = {
     "id": "device_vacuum_1",
     "serial_number": "SN_VACUUM_001",
@@ -51,7 +51,7 @@ def _door_payload(sensitive_value: str) -> dict:
 
 
 def _make_coordinator(raw_devices: dict) -> MagicMock:
-    """Coordinator-like MagicMock с sbermap-кэшами и AsyncMock на отправку команд."""
+    """Coordinator-like MagicMock с кэшами сущностей и AsyncMock на отправку команд."""
     coord = MagicMock()
     coord.data = raw_devices
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)
@@ -66,7 +66,7 @@ def _select_by_id(coord, device_id: str, unique_id: str) -> SberSbermapSelect:
 
 
 class TestVacuumProgramSelect:
-    """vacuum_cleaner_program — select с options из FeatureSpec."""
+    """vacuum_cleaner_program — select с options из FeatureRule."""
 
     @pytest.fixture
     def coordinator(self):
@@ -89,11 +89,11 @@ class TestVacuumProgramSelect:
         assert not hasattr(entity, "_attr_name")
 
     def test_options_from_feature_spec(self, entity):
-        """options приходят из FeatureSpec без похода в enum-кэш."""
+        """options приходят из FeatureRule без похода в enum-кэш."""
         assert entity._attr_options == ["perimeter", "spot", "smart"]
 
     def test_icon(self, entity):
-        """Иконка из FeatureSpec."""
+        """Иконка из FeatureRule."""
         assert entity._attr_icon == "mdi:robot-vacuum"
 
     def test_current_option(self, entity):
@@ -104,6 +104,14 @@ class TestVacuumProgramSelect:
         """Устройство пропало из entities-кэша → current_option=None."""
         coordinator.entities["device_vacuum_1"] = []
         assert entity.current_option is None
+
+    @pytest.mark.asyncio
+    async def test_unavailable_command_is_rejected_before_delivery(self, coordinator, entity):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with pytest.raises(HomeAssistantError):
+            await entity.async_select_option("missing")
+        coordinator.async_send_device_state.assert_not_awaited()
 
     async def test_select_option_sends_enum_command(self, coordinator, entity):
         """async_select_option → enum_value по state_attribute_key."""
@@ -173,7 +181,7 @@ class TestStarosSettingSelect:
     """SELECT настройки колонки: показываем заголовки, пишем wire-значения."""
 
     def _make(self):
-        from custom_components.sberhome.sbermap import StarosSettingEntity
+        from custom_components.sberhome.adapters.staros import StarosSettingEntity
         from custom_components.sberhome.select import SberStarosSettingSelect
 
         spec = StarosSettingEntity(

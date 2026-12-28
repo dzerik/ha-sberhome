@@ -7,10 +7,9 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-
-from custom_components.sberhome.intents.encoder import decode_scenario, encode_scenario
-from custom_components.sberhome.intents.registry import get_action
-from custom_components.sberhome.intents.spec import IntentAction, IntentSpec
+from salute_scenarios.encoder import decode_scenario, encode_scenario
+from salute_scenarios.registry import get_action
+from salute_scenarios.spec import IntentAction, IntentSpec
 
 
 @pytest.fixture

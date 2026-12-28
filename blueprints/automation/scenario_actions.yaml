@@ -1,0 +1,44 @@
+blueprint:
+  name: SberHome · Продолжить сценарий в Home Assistant
+  description: >-
+    Продолжить успешный запуск сценария Салюта действиями HA.
+    Для режима по голосу нужна отметка PHRASES от Сбера. Повторные события
+    слушателей отсекает сама интеграция.
+  domain: automation
+  homeassistant:
+    min_version: "2026.2.3"
+  input:
+    scenario:
+      name: Событие сценария
+      selector:
+        entity:
+          filter:
+            - integration: sberhome
+              domain: event
+    voice_only:
+      name: Только при запуске голосом
+      default: false
+      selector:
+        boolean: {}
+    followup:
+      name: Что сделать
+      selector:
+        action: {}
+mode: queued
+max: 5
+variables:
+  voice_only: !input voice_only
+triggers:
+  - trigger: state
+    entity_id: !input scenario
+    to: null
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.from_state.state != 'unavailable'
+         and trigger.to_state is not none and trigger.to_state.state not in ['unknown', 'unavailable']
+         and trigger.to_state.attributes.get('event_type') == 'triggered'
+         and trigger.to_state.attributes.get('type') == 'SUCCESS'
+         and trigger.to_state.attributes.get('scenario_id')
+         and (not voice_only or trigger.to_state.attributes.get('trigger_type') == 'PHRASES') }}
+actions: !input followup

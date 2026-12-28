@@ -10,6 +10,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 
 from custom_components.sberhome.const import CONF_ENABLED_DEVICE_UIDS
+from tests.registry_helpers import light_id
 
 from .fake_cloud import FakeSberCloud, device
 
@@ -39,7 +40,7 @@ async def _lamp(hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud, 
     kwargs.setdefault("desired_state", kwargs.get("reported", []))
     fake_cloud.devices = [device("lamp", **kwargs)]
     entry = await setup_sberhome(options={CONF_ENABLED_DEVICE_UIDS: ["SN-lamp"]})
-    return entry, hass.data[DATA_COMPONENT].get_entity("light.lamp")
+    return entry, hass.data[DATA_COMPONENT].get_entity(light_id(hass))
 
 
 @pytest.mark.parametrize(
@@ -63,9 +64,11 @@ async def test_color_mode_is_always_one_of_supported(
     reported: list[dict[str, Any]],
     expected: set[ColorMode],
 ) -> None:
-    await _lamp(hass, setup_sberhome, fake_cloud, attributes=attributes, reported=reported)
+    _, lamp = await _lamp(
+        hass, setup_sberhome, fake_cloud, attributes=attributes, reported=reported
+    )
 
-    state = hass.states.get("light.lamp")
+    state = hass.states.get(lamp.entity_id)
 
     assert state.state == "on"
     assert state.attributes["color_mode"] in expected
@@ -101,25 +104,25 @@ async def test_lamp_availability_follows_online_flag_and_cloud(
         reported=[ON, {"key": "online", "type": "STRING", "string_value": "maybe"}],
     )
     # Флаг online не булев — не повод прятать лампу.
-    assert hass.states.get("light.lamp").state == "on"
+    assert hass.states.get(lamp.entity_id).state == "on"
 
     fake_cloud.devices[0]["reported_state"] = [
         {"key": "online", "type": "BOOL", "bool_value": False}
     ]
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get("light.lamp").state == STATE_UNAVAILABLE
+    assert hass.states.get(lamp.entity_id).state == STATE_UNAVAILABLE
 
     fake_cloud.devices[0]["reported_state"] = []
     fake_cloud.down = True
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get("light.lamp").state == STATE_UNAVAILABLE
+    assert hass.states.get(lamp.entity_id).state == STATE_UNAVAILABLE
 
     fake_cloud.down = False
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get("light.lamp").state == "on"
+    assert hass.states.get(lamp.entity_id).state == "on"
 
 
 async def test_lamp_removed_from_account_has_no_stale_state(
@@ -136,14 +139,31 @@ async def test_lamp_removed_from_account_has_no_stale_state(
     assert lamp.brightness is None
 
 
-async def test_indicator_without_colors_reports_nothing_and_sends_nothing(
+async def test_indicator_appears_once_when_colors_arrive(
     hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud
 ) -> None:
-    """Облако не отдало цвета индикатора — сущность недоступна и в облако не пишет."""
-    await _lamp(hass, setup_sberhome, fake_cloud, reported=[ON])
-    indicator = hass.data[DATA_COMPONENT].get_entity("light.sber_indicator_led_indicator")
+    """An unsupported account has no phantom light. A later response adds it once."""
+    from salute_client.home.dto import IndicatorColor, IndicatorColors
 
-    assert hass.states.get("light.sber_indicator_led_indicator").state == STATE_UNAVAILABLE
+    entry, _ = await _lamp(hass, setup_sberhome, fake_cloud, reported=[ON])
+    coord = entry.runtime_data
+    entity_id = "light.sber_indicator_led_indicator"
+    assert hass.states.get(entity_id) is None
+    coord.indicator_colors = IndicatorColors(
+        default_colors=[],
+        current_colors=[IndicatorColor(id="a", hue=120, saturation=80, brightness=50)],
+    )
+    for _ in range(2):
+        coord.async_update_listeners()
+        await hass.async_block_till_done()
+    indicator = hass.data[DATA_COMPONENT].get_entity(entity_id)
+    assert indicator.unique_id == "sberhome_indicator_color"
+    assert indicator.available
+    assert hass.states.get(entity_id + "_2") is None
+    coord.indicator_colors = None
+    coord.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
     assert (indicator.is_on, indicator.brightness, indicator.hs_color) == (None, None, None)
     await indicator.async_turn_on()
     await indicator.async_turn_off()

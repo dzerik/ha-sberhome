@@ -756,10 +756,11 @@ def mock_devices() -> dict:
 def build_coordinator_caches(raw_devices: dict) -> tuple[dict, dict]:
     """Helper для тестов: построить (devices_dto, entities) из raw mock_devices.
 
-    Используется тестами платформ, мигрированных на sbermap (PR #3-#7).
+    Используется тестами платформ, с общим маппером Gateway.
     """
-    from custom_components.sberhome.aiosber.dto.device import DeviceDto
-    from custom_components.sberhome.sbermap import map_device_to_entities
+    from salute_client.home.dto.device import DeviceDto
+
+    from custom_components.sberhome.adapters.entities import map_device_to_entities
 
     devices: dict = {}
     entities: dict = {}
@@ -796,8 +797,7 @@ async def setup_sberhome(
 ) -> AsyncIterator[Callable[..., Awaitable[MockConfigEntry]]]:
     """Настроить интеграцию целиком поверх ``fake_cloud``.
 
-    Подменяются только сеть (``httpx.MockTransport``), SSL-контекст, панель
-    (ей нужен HTTP-сервер HA) и WebSocket-соединение с облаком — оно ждёт
+    Подменяются только сеть (``httpx.MockTransport``), SSL-контекст и WebSocket-соединение с облаком — оно ждёт
     вечно, как живое подключение без событий.
     """
 
@@ -834,7 +834,6 @@ async def setup_sberhome(
     with (
         patch("custom_components.sberhome.httpx", SimpleNamespace(AsyncClient=_client)),
         patch("custom_components.sberhome.async_init_ssl", AsyncMock(return_value=None)),
-        patch("custom_components.sberhome._async_register_panel", AsyncMock()),
         patch("custom_components.sberhome.coordinator.SberHomeCoordinator._run_ws", _idle_ws),
     ):
         yield _setup

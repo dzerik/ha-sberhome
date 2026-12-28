@@ -1,4 +1,4 @@
-"""Tests for SberHome light entity — sbermap-driven (PR #4).
+"""Tests for SberHome light entity.
 
 Базовые сценарии: создание, is_on, brightness, color state, turn_on/turn_off
 команды и непустой supported_color_modes (HA 2025.3+ валидирует жёстко).
@@ -15,10 +15,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.components.light import ColorMode
+from salute_client.home.dto import AttributeValueType
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueType
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
 from custom_components.sberhome.light import (
     SberIndicatorLight,
     SberLightEntity,
@@ -108,6 +108,24 @@ class TestSupportedColorModes:
 
 
 class TestLightCommands:
+    @pytest.mark.asyncio
+    async def test_onoff_lamp_rejects_colour_before_sending(self, light_coord, bulb):
+        from homeassistant.exceptions import HomeAssistantError
+        from salute_mapper.gateway_light import LightConfig
+
+        bulb._config = LightConfig()
+        with pytest.raises(HomeAssistantError):
+            await bulb.async_turn_on(hs_color=(120, 80))
+        light_coord.async_send_device_state.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_invalid_temperature_rejected_before_sending(self, light_coord, bulb):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with pytest.raises(HomeAssistantError):
+            await bulb.async_turn_on(color_temp_kelvin=bulb.max_color_temp_kelvin + 1)
+        light_coord.async_send_device_state.assert_not_awaited()
+
     @pytest.mark.asyncio
     async def test_turn_on_sends_on_off_true(self, light_coord, bulb):
         """Plain turn_on → одиночный on_off=true (BOOL)."""

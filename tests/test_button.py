@@ -1,4 +1,4 @@
-"""Tests for SberHome button platform — sbermap-driven (PR #7 + PR #9).
+"""Tests for SberHome button platform.
 
 Два вида кнопок:
 - SberSbermapButton — fire-and-forget действия устройства (intercom unlock).
@@ -13,10 +13,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.const import EntityCategory
+from salute_client.home.dto import AttributeValueType
+from salute_client.home.dto.scenario import ScenarioDto
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueType
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
 from custom_components.sberhome.button import (
     SberSbermapButton,
     SberScenarioButton,
@@ -38,7 +38,7 @@ def _intercom_raw() -> dict:
 
 
 def _coord_with_raw(raw_devices: dict[str, dict]) -> MagicMock:
-    """Coordinator-mock: DTO + sbermap entities + StateCache из raw-словарей."""
+    """Coordinator-mock: DTO + mapped entities + StateCache из raw-словарей."""
     coord = MagicMock()
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)
     cache = StateCache()
@@ -69,7 +69,7 @@ class TestSbermapButton:
         assert entity.unique_id == "device_intercom_1_unlock"
 
     def test_icon_from_feature_spec(self, entity):
-        """Иконка открытой двери из FeatureSpec intercom.unlock."""
+        """Иконка открытой двери из FeatureRule intercom.unlock."""
         assert entity.icon == "mdi:door-open"
 
     @pytest.mark.asyncio
@@ -149,9 +149,9 @@ class TestAsyncSetupEntry:
         captured: list = []
         await async_setup_entry(MagicMock(), entry, captured.extend)
 
-        sbermap = [e for e in captured if isinstance(e, SberSbermapButton)]
+        buttons = [e for e in captured if isinstance(e, SberSbermapButton)]
         scenario = [e for e in captured if isinstance(e, SberScenarioButton)]
-        assert {b.unique_id for b in sbermap} == {
+        assert {b.unique_id for b in buttons} == {
             "device_intercom_1_unlock",
             "device_intercom_1_reject_call",
         }

@@ -18,16 +18,16 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-from custom_components.sberhome.aiosber.auth import AuthManager
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.dto.values import (
+from salute_client.home.auth import AuthManager
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.dto.values import (
     AttributeValueDto,
     AttributeValueType,
 )
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
+from salute_client.home.transport import HttpTransport
+
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
 
 
 @pytest.fixture
@@ -160,7 +160,7 @@ class TestInjectIsOneMessage:
         assert sources == {"ws_push"}
 
     async def test_real_push_after_inject_is_not_marked(self, coordinator):
-        from custom_components.sberhome.aiosber import SocketMessageDto
+        from salute_client.home import SocketMessageDto
 
         _seed_device(coordinator, 200)
         await coordinator.async_inject_ws_message(_device_state_payload(200))
@@ -249,7 +249,7 @@ async def test_concurrent_real_push_is_not_marked_replay(coordinator):
     """A real push handled while an inject is awaiting stays an ordinary row."""
     import asyncio
 
-    from custom_components.sberhome.aiosber import SocketMessageDto
+    from salute_client.home import SocketMessageDto
 
     _seed_device(coordinator, 200)
     release = asyncio.Event()

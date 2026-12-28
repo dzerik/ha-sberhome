@@ -6,9 +6,9 @@ import asyncio
 
 import pytest
 from homeassistant.components.media_player import MediaPlayerState
+from salute_client.exceptions import AuthError, NetworkError
 
-from custom_components.sberhome.aiosber.exceptions import AuthError, NetworkError
-from custom_components.sberhome.audio_entities import SberAudioPlayer
+from custom_components.sberhome.audio.entities import SberAudioPlayer
 from tests.test_audio_runtime_extra import runtime_factory as runtime_factory
 
 

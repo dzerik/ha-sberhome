@@ -6,15 +6,15 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.components.light import LightEntityFeature
-
-from custom_components.sberhome.aiosber.dto import (
+from salute_client.home.dto import (
     AttributeValueDto,
     AttributeValueType,
     DeviceDto,
     EnumValues,
 )
-from custom_components.sberhome.aiosber.dto.feature import DeviceFeatureDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
+from salute_client.home.dto.feature import DeviceFeatureDto
+from salute_client.home.service.state_cache import StateCache
+
 from custom_components.sberhome.light import SberLightEntity
 
 # Реальные сцены SBDV-00055 (подтверждены на устройстве).
@@ -138,6 +138,7 @@ async def test_turn_on_with_effect_sends_correct_attrs():
     coord.async_send_device_state.assert_awaited_once()
     args = coord.async_send_device_state.await_args.args
     assert args[0] == "dev-1"
+    assert [attr.key for attr in args[1]] == ["light_mode", "light_scene", "on_off"]
     sent = {a.key: a for a in args[1]}
     assert sent["light_mode"].enum_value == "scene"
     # light_scene — ENUM-атрибут: значение в enum_value, не string_value.

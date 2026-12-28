@@ -1,34 +1,20 @@
-# aiosber CLI examples
+# Примеры для Салюта
 
-Готовые примеры автоматизаций через HA находятся в
-[Node-RED: TTS, файлы, события датчиков и последовательные сообщения](node_red/README.md).
+[Примеры Node-RED](node_red/README.md) работают через Home Assistant.
 
-Standalone-скрипты, демонстрирующие использование `aiosber` без Home Assistant.
-
-Эти примеры показывают, как `aiosber` работает как обычная Python-библиотека —
-ровно то, чем она станет после extract в свой PyPI-пакет (см. CLAUDE.md → 2.0.0).
-
-## Запуск
+Выполните команды из корня SberHome в отдельном окружении Python.
 
 ```bash
-# Из корня репо. PYTHONPATH нужен пока aiosber живёт внутри custom_components/.
-PYTHONPATH=custom_components/sberhome python examples/list_devices.py
-```
-
-После 2.0.0 будет просто `pip install aiosber`, и:
-
-```bash
+python -m pip install 'salute-client[home]==0.4.7'
 python examples/list_devices.py
+python examples/ws_listen.py
 ```
 
-## Скрипты
+Первый скрипт выполняет вход через Sber ID и выводит список устройств.
+Второй запрашивает токен Companion и слушает события до Ctrl+C.
+Скрипт `python examples/set_color.py DEVICE_ID 120 100 80` отправляет реальную
+команду лампе. Аргументы после идентификатора задают тон, насыщенность и яркость.
+Токен вводится в скрытом приглашении.
 
-- **`list_devices.py`** — авторизация через PKCE + список всех устройств.
-- **`set_color.py`** — изменение цвета лампы через `DeviceAPI.set_state`.
-- **`ws_listen.py`** — подписка на real-time DEVICE_STATE через WebSocket.
-
-## Установка зависимостей
-
-```bash
-pip install httpx websockets
-```
+Для автономной проверки без аккаунта используйте примеры из `salute-client`
+с аргументом `--demo`.

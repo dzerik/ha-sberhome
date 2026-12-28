@@ -51,8 +51,8 @@ def ws_subscribe_validation_issues(
 ) -> None:
     """Stream validation bursts to the subscriber.
 
-    Sends the initial snapshot, then one event per snapshot that
-    produced issues.  Clean snapshots (no issues) do NOT trigger an
+    Sends the initial snapshot, then findings in per-device batches.
+    Repeated sets of unknown keys and clean snapshots do not trigger an
     event — the per-device map is still updated but the UI learns
     about it on next re-fetch.
     """

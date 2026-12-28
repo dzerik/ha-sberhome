@@ -35,16 +35,16 @@ from homeassistant.exceptions import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.sberhome.action_errors import async_error_message
-from custom_components.sberhome.aiosber.exceptions import (
+from salute_client.exceptions import (
     ApiError,
     NetworkError,
     RateLimitError,
     SberError,
 )
+
 from custom_components.sberhome.const import DOMAIN, NO_SPEAKERS_IN_HOME
 from custom_components.sberhome.intents.reconciler import ReconcileReport
+from custom_components.sberhome.runtime.action_errors import async_error_message
 
 BASE = Path(__file__).resolve().parents[1] / "custom_components" / "sberhome"
 
@@ -448,7 +448,10 @@ async def test_reload_intents_reconcile_failure_raises(hass: HomeAssistant) -> N
 
     with (
         _patch_yaml(return_value={}),
-        patch("custom_components.sberhome.reconcile_intents", AsyncMock(return_value=report)),
+        patch(
+            "custom_components.sberhome.runtime.yaml_config.reconcile_intents",
+            AsyncMock(return_value=report),
+        ),
         pytest.raises(HomeAssistantError) as exc_info,
     ):
         await _call(hass, "reload_intents")
@@ -466,7 +469,10 @@ async def test_reload_intents_returns_report_on_success(hass: HomeAssistant) -> 
 
     with (
         _patch_yaml(return_value={}),
-        patch("custom_components.sberhome.reconcile_intents", AsyncMock(return_value=report)),
+        patch(
+            "custom_components.sberhome.runtime.yaml_config.reconcile_intents",
+            AsyncMock(return_value=report),
+        ),
     ):
         result = await _call(hass, "reload_intents")
 

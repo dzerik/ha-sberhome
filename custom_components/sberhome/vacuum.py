@@ -1,4 +1,4 @@
-"""Support for SberHome robot vacuums — sbermap-driven (PR #7 + PR #9)."""
+"""Support for SberHome robot vacuums."""
 
 from __future__ import annotations
 
@@ -13,9 +13,10 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
-from .sbermap import HaEntityData, build_vacuum_command
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -41,7 +42,7 @@ async def async_setup_entry(
 
 class SberSbermapVacuum(SberBaseEntity, StateVacuumEntity):
     # VacuumEntityFeature.BATTERY и .STATE — deprecated в HA 2024+
-    # (battery → отдельный SensorEntity через sbermap; state → `activity`).
+    # (battery → отдельный SensorEntity через Gateway, state → `activity`).
     _attr_supported_features = (
         VacuumEntityFeature.START
         | VacuumEntityFeature.PAUSE
@@ -77,26 +78,18 @@ class SberSbermapVacuum(SberBaseEntity, StateVacuumEntity):
         return ent.attributes.get("battery_level")
 
     async def async_start(self) -> None:
-        await self._async_send_attrs(
-            build_vacuum_command(device_id=self._device_id, command="start")
-        )
+        await self._async_send_attrs(commands.vacuum(device_id=self._device_id, command="start"))
 
     async def async_pause(self) -> None:
-        await self._async_send_attrs(
-            build_vacuum_command(device_id=self._device_id, command="pause")
-        )
+        await self._async_send_attrs(commands.vacuum(device_id=self._device_id, command="pause"))
 
     async def async_stop(self, **kwargs: Any) -> None:
-        await self._async_send_attrs(
-            build_vacuum_command(device_id=self._device_id, command="stop")
-        )
+        await self._async_send_attrs(commands.vacuum(device_id=self._device_id, command="stop"))
 
     async def async_return_to_base(self, **kwargs: Any) -> None:
         await self._async_send_attrs(
-            build_vacuum_command(device_id=self._device_id, command="return_to_base")
+            commands.vacuum(device_id=self._device_id, command="return_to_base")
         )
 
     async def async_locate(self, **kwargs: Any) -> None:
-        await self._async_send_attrs(
-            build_vacuum_command(device_id=self._device_id, command="locate")
-        )
+        await self._async_send_attrs(commands.vacuum(device_id=self._device_id, command="locate"))

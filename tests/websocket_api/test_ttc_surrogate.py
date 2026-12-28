@@ -3,8 +3,8 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from salute_client.home.dto.scenario import ScenarioDto
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
 from custom_components.sberhome.websocket_api.ttc_surrogate import (
     ws_ensure_ttc_surrogate,
     ws_status_ttc_surrogate,

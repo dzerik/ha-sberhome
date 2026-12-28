@@ -10,8 +10,8 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from ..conflict import detect_conflicts
-from ..health import compute_health
+from ..monitoring.conflict import detect_conflicts
+from ..monitoring.health import compute_health
 from ..repairs import collect_health_inputs
 from ._common import get_config_entry, get_coordinator
 
@@ -47,6 +47,21 @@ def _selection_health(coord) -> dict:
     }
 
 
+@websocket_api.websocket_command({vol.Required("type"): "sberhome/capabilities"})
+@callback
+def ws_capabilities(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Сообщить администратору доступные разделы SberHome без данных дома."""
+    ready = get_coordinator(hass) is not None
+    connection.send_result(
+        msg["id"],
+        {"version": 1, "ready": ready, "features": ["home", "diagnostics"] if ready else []},
+    )
+
+
 @websocket_api.websocket_command({vol.Required("type"): "sberhome/get_status"})
 @callback
 def ws_get_status(
@@ -61,7 +76,7 @@ def ws_get_status(
         connection.send_error(msg["id"], "not_loaded", "Integration not loaded")
         return
 
-    # Tokens живут в HomeAPI.AuthManager (после перехода на aiosber 2.6.0).
+    # Tokens живут в HomeAPI.AuthManager (после перехода на SDK 2.6.0).
     # Два разных типа auth-flow: OAuth (AuthManager) — два токена sberid+companion;
     # SMS-OTP (CsafrontAuthManager) — единый smart_home_token. getattr-доступ,
     # чтобы status не падал AttributeError при отсутствующих полях.

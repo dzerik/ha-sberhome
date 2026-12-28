@@ -21,34 +21,34 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import EntityPlatform
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.sberhome import notify as notify_platform
-from custom_components.sberhome.aiosber.auth import (
+from salute_client.home.auth import (
     AuthManager,
     CompanionTokens,
     InMemoryTokenStore,
 )
-from custom_components.sberhome.aiosber.dto import (
+from salute_client.home.dto import (
     AttributeValueDto,
     AttributeValueType,
     DeviceDto,
     IndicatorColor,
     IndicatorColors,
 )
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
-from custom_components.sberhome.aiosber.dto.union import UnionDto, UnionType
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
+from salute_client.home.dto.scenario import ScenarioDto
+from salute_client.home.dto.union import UnionDto, UnionType
+from salute_client.home.service.state_cache import StateCache
+from salute_client.home.transport import HttpTransport
+
+from custom_components.sberhome import notify as notify_platform
 from custom_components.sberhome.binary_sensor import SberAtHomeBinarySensor
 from custom_components.sberhome.button import SberScenarioButton
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.devices.switch_groups import SberGroupSwitch
 from custom_components.sberhome.event import SberScenarioEvent
 from custom_components.sberhome.light import SberIndicatorLight
 from custom_components.sberhome.notify import SberHomeTtcNotify, SberHomeTtsNotify
+from custom_components.sberhome.runtime.api import SberAPI
 from custom_components.sberhome.switch import SberAtHomeSwitch, SberScenarioActiveSwitch
-from custom_components.sberhome.switch_groups import SberGroupSwitch
 
 HOME = UnionDto(id="home-1", name="Дом", group_type=UnionType.HOME)
 

@@ -17,10 +17,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.const import DOMAIN
-from custom_components.sberhome.unique_id_repair import async_repair_rotated_unique_ids
+from custom_components.sberhome.devices.unique_id_repair import async_repair_rotated_unique_ids
 
 SERIAL = "37304b41500100001532623a"
 OLD_ID = "cloud-old"

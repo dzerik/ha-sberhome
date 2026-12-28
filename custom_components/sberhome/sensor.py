@@ -1,8 +1,7 @@
-"""Support for SberHome sensors — sbermap-driven (PR #3 рефакторинга).
+"""Support for SberHome sensors.
 
-Платформа полностью обслуживается через `coordinator.entities` —
-готовый кэш `HaEntityData` из `sbermap`. Никакой ad-hoc логики:
-все scaling/units/device_class определены в `sbermap.transform.sber_to_ha`.
+Платформа читает готовые описания из `coordinator.entities`.
+Масштабы и метаданные задаёт реестр Gateway, единицы и классы HA привязывает адаптер.
 
 Дополнительно добавляется `SberHubSubdeviceCount` для устройств-хабов
 (определяются через `coordinator._hub_device_ids()`) — diagnostic sensor
@@ -16,10 +15,10 @@ from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .adapters.entities import HaEntityData
+from .audio.stereo_entities import async_setup_stereo_entities
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity, supports_sub_pairing
-from .sbermap import HaEntityData
-from .stereo_entities import async_setup_stereo_entities
 
 PARALLEL_UPDATES = 0
 """Без ограничения: сущности платформы берут данные у координатора и сами в облако не ходят."""
@@ -50,14 +49,14 @@ async def async_setup_entry(
             continue
         entities.append(SberHubSubdeviceCount(coordinator, device_id))
     async_add_entities(entities)
-    from .audio_entities import async_setup_audio_entities
+    from .audio.entities import async_setup_audio_entities
 
     async_setup_audio_entities(entry, Platform.SENSOR, async_add_entities)
     async_setup_stereo_entities(entry, Platform.SENSOR, async_add_entities)
 
 
 class SberSbermapSensor(SberBaseEntity, SensorEntity):
-    """Universal sensor driven by sbermap HaEntityData."""
+    """Universal sensor driven by HaEntityData."""
 
     def __init__(
         self,

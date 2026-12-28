@@ -10,8 +10,9 @@ DeviceInfo.identifiers, и один uid никогда не включает д�
 
 from __future__ import annotations
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.identity import (
+from salute_client.home.dto.device import DeviceDto
+
+from custom_components.sberhome.devices.identity import (
     device_match_keys,
     device_uid,
     resolve_enabled_ids,

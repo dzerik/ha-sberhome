@@ -51,7 +51,7 @@ SELECTION_SCHEMA_VERSION = 2
 PRUNE_MIN_CONSECUTIVE_MISSES = 3
 
 
-# Метод авторизации (см. aiosber.const.AUTH_METHOD_SBERID / AUTH_METHOD_CSAFRONT).
+# Метод авторизации (см. salute_client.home.const.AUTH_METHOD_SBERID / AUTH_METHOD_CSAFRONT).
 # Default отсутствует — legacy entries без этого ключа считаются SberID.
 CONF_AUTH_METHOD = "auth_method"
 

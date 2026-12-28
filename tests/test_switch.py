@@ -1,4 +1,4 @@
-"""Tests for SberHome switch platform — sbermap-driven (PR #4 + PR #9).
+"""Tests for SberHome switch platform.
 
 Базовые SberSbermapSwitch (primary on_off) + SberAtHomeSwitch.
 Extra-переключатели (child_lock/switch_led/alarm_mute) — в test_switch_extra.py,
@@ -12,9 +12,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.const import EntityCategory
+from salute_client.home.dto import AttributeValueType
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueType
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.switch import (
     SberAtHomeSwitch,
@@ -26,7 +26,7 @@ from .conftest import MOCK_DEVICE_SWITCH, build_coordinator_caches
 
 
 def _coord_with_raw(raw_devices: dict[str, dict]) -> MagicMock:
-    """Coordinator-mock: DTO + sbermap entities + StateCache из raw-словарей."""
+    """Coordinator-mock: DTO + mapped entities + StateCache из raw-словарей."""
     coord = MagicMock()
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)
     cache = StateCache()
@@ -146,10 +146,10 @@ class TestAsyncSetupEntry:
         captured: list = []
         await async_setup_entry(MagicMock(), entry, captured.extend)
 
-        sbermap_switches = [e for e in captured if isinstance(e, SberSbermapSwitch)]
+        mapped_switches = [e for e in captured if isinstance(e, SberSbermapSwitch)]
         at_home = [e for e in captured if isinstance(e, SberAtHomeSwitch)]
-        assert len(sbermap_switches) == 1
-        assert sbermap_switches[0].unique_id == "device_switch_1"
+        assert len(mapped_switches) == 1
+        assert mapped_switches[0].unique_id == "device_switch_1"
         # По свитчу на каждый дом аккаунта.
         assert len(at_home) == 2
         assert {e.unique_id for e in at_home} == {

@@ -1,4 +1,4 @@
-"""Tests for the SberHome vacuum platform — sbermap-driven (PR #7)."""
+"""Tests for the SberHome vacuum platform."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ MOCK_DEVICE_VACUUM_CLEANING = _vacuum_payload(
 
 
 def _make_coordinator(raw_devices: dict) -> MagicMock:
-    """Coordinator-like MagicMock с sbermap-кэшами и AsyncMock на отправку команд."""
+    """Coordinator-like MagicMock с кэшами сущностей и AsyncMock на отправку команд."""
     coord = MagicMock()
     coord.data = raw_devices
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)

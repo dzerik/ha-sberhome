@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from custom_components.sberhome.auth_state import (
+from custom_components.sberhome.auth.state import (
     PendingFlow,
     cleanup_expired,
     pending_auth_flows,

@@ -12,12 +12,13 @@ import time
 from datetime import UTC
 from unittest.mock import MagicMock
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.dto.values import (
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.dto.values import (
     AttributeValueDto,
     AttributeValueType,
 )
-from custom_components.sberhome.diagnose import (
+
+from custom_components.sberhome.monitoring.diagnose import (
     DiagnosticReport,
     Finding,
     diagnose_device,

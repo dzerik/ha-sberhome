@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from custom_components.sberhome.aiosber import SberClient
-from custom_components.sberhome.aiosber.api import (
+from salute_client.home import SberClient
+from salute_client.home.api import (
     DeviceAPI,
     GroupAPI,
     IndicatorAPI,
@@ -18,6 +18,7 @@ from custom_components.sberhome.aiosber.api import (
     PairingAPI,
     ScenarioAPI,
 )
+
 from custom_components.sberhome.coordinator import SberHomeCoordinator
 
 

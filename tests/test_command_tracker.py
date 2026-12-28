@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import time
 
-from custom_components.sberhome.command_tracker import CommandRecord, CommandTracker
+from custom_components.sberhome.runtime.command_tracker import CommandRecord, CommandTracker
 
 
 def _desired(*kv_pairs) -> list[dict]:

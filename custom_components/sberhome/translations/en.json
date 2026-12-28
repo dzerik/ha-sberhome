@@ -1,4 +1,12 @@
 {
+  "common": {
+    "sberstack_ui_title": "SberStack UI is unavailable",
+    "sberstack_ui_limits": "Without SberStack UI, configuration and diagnostics are limited. Some features are available only in the panel. Existing devices can still be used.",
+    "sberstack_ui_install": "[Install SberStack UI]({install_url}), restart Home Assistant, then add SberStack UI under [Devices & services](/config/integrations).",
+    "sberstack_ui_setup": "SberStack UI is installed. Add it under [Devices & services](/config/integrations).",
+    "sberstack_ui_enable": "Enable SberStack UI under [Devices & services](/config/integrations).",
+    "sberstack_ui_check": "SberStack UI did not load. Check its status under [Devices & services](/config/integrations) and review the [logs](/config/logs)."
+  },
   "config": {
     "step": {
       "user": {
@@ -76,7 +84,7 @@
       "unsupported_authenticator": "Sber requested an unsupported confirmation method. Close this dialog and choose Sber ID sign-in."
     },
     "create_entry": {
-      "default": "Authorization successful. **No devices were imported automatically** — open the SberHome panel in the sidebar (or go to [/sberhome](/sberhome)) and pick which devices you want in Home Assistant. Until then the integration is connected but exposes no entities."
+      "default": "Signed in. Open Settings → Devices & services → SberHome → Configure → Import devices. No entities will be created until you select devices."
     }
   },
   "options": {
@@ -84,8 +92,18 @@
       "init": {
         "title": "SberHome Settings",
         "menu_options": {
+          "devices": "Import devices",
           "settings": "Connection settings",
           "reset_auth": "Reset authorization and sign in again"
+        }
+      },
+      "devices": {
+        "title": "Import devices",
+        "data": {
+          "enabled_device_ids": "Sber devices"
+        },
+        "data_description": {
+          "enabled_device_ids": "Select devices to add to Home Assistant. Deselecting a device removes it and its entities from Home Assistant. Devices missing from this list keep their previous selection."
         }
       },
       "settings": {
@@ -111,7 +129,10 @@
       "missing_account": "The original account cannot be identified. Credentials have not been deleted; resetting this legacy entry could connect its devices to a different account."
     },
     "abort": {
-      "reauth_started": "Credentials cleared. Open the SberHome reauthentication notification to sign in again."
+      "reauth_started": "Credentials cleared. Open the SberHome reauthentication notification to sign in again.",
+      "devices_changed": "The device list or selection changed. Reopen the settings.",
+      "no_devices": "No supported devices. Refresh and try again.",
+      "not_loaded": "Wait for SberHome to load before importing devices."
     }
   },
   "services": {
@@ -121,7 +142,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         }
       }
     },
@@ -131,11 +152,11 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         },
         "device_id": {
           "name": "Device ID",
-          "description": "Sber device_id (see the Diagnostics tab of the SberHome panel). Latin letters, digits, - and _ only."
+          "description": "Sber device_id (see SberStack → Diagnostics → Home). Latin letters, digits, - and _ only."
         },
         "state": {
           "name": "Desired state",
@@ -149,7 +170,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         }
       }
     },
@@ -159,7 +180,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         },
         "message": {
           "name": "Message",
@@ -177,7 +198,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         },
         "message": {
           "name": "Message",
@@ -245,7 +266,7 @@
         },
         "config_entry_id": {
           "name": "Config entry",
-          "description": "SberHome config entry to use. Defaults to the entry the SberHome panel works with."
+          "description": "SberHome config entry to use. Defaults to the first loaded entry."
         }
       }
     }
@@ -261,11 +282,11 @@
     },
     "background_poll_disabled": {
       "title": "SberHome stopped some background updates",
-      "description": "These background updates were turned off after an error: {polls}. Device control still works, but scenarios, firmware or speaker data may be out of date. Press Refresh in the SberHome panel or reload the integration to turn them back on."
+      "description": "These background updates were turned off after an error: {polls}. Device control still works, but scenarios, firmware or speaker data may be out of date. Run the sberhome.refresh action or reload the integration to turn them back on."
     },
     "multiple_config_entries": {
-      "title": "Several SberHome entries: the panel manages only one",
-      "description": "SberHome supports one Sber account per Home Assistant, but there are {count} SberHome entries now. The SberHome panel works only with the \"{active}\" entry. The other entries ({others}) cannot be managed from the panel: you cannot pick their devices and they are not shown there. Entities they already have keep working until you delete those entries. Home Assistant does not remove extra entries by itself and no longer lets you add a new one. Delete the extra entries in Settings → Devices & services → SberHome. If you need a different account, delete all SberHome entries and add the integration again, signing in with that account."
+      "title": "Several SberHome entries",
+      "description": "SberHome supports one Sber account. Found {count} entries. WebSocket commands use \"{active}\". The other entries ({others}) are kept. Review the entries in Settings → Devices & services → SberHome."
     }
   },
   "entity": {
@@ -588,6 +609,9 @@
     },
     "rate_limited": {
       "message": "Sber cloud is limiting the request rate. Try again in a minute."
+    },
+    "equalizer_changed": {
+      "message": "Could not apply the equalizer settings. Refresh the speaker settings and check the stereo pair and band levels."
     },
     "command_rejected": {
       "message": "Sber cloud rejected the command as invalid (HTTP {status}). Check the value you are trying to set."

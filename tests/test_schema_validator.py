@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from custom_components.sberhome.schema_validator import (
+from custom_components.sberhome.monitoring.schema_validator import (
     ValidationCollector,
     ValidationIssue,
     validate_reported_state,
@@ -84,7 +84,7 @@ class TestMissingTypedValue:
     def test_attribute_value_dto_to_dict_roundtrips_cleanly(self) -> None:
         # Integration-level: validator must not flag a clean
         # AttributeValueDto → to_dict roundtrip for any value type.
-        from custom_components.sberhome.aiosber.dto import (
+        from salute_client.home.dto import (
             AttributeValueDto,
         )
 
@@ -115,6 +115,66 @@ class TestMissingTypedValue:
 
 
 class TestUnknownAttrKey:
+    def test_gateway_snapshot_recognizes_known_keys_but_reports_new_ones(self) -> None:
+        # Distinct key/type combinations from a Gateway snapshot, without device data.
+        snapshot = {
+            "BOOL": (
+                "detector",
+                "matter_ready",
+                "max_water_leak_state",
+                "staros_add_new_zigbee_device",
+                "staros_assistant_sounds_enabled",
+                "staros_assistant_voice_mode_enabled",
+                "staros_audio_room_correction",
+                "staros_autoVolumeControlEnabled",
+                "staros_bluetooth",
+                "staros_buttonHome",
+                "staros_disable_led_display",
+                "staros_enableAutoLedBrightness",
+                "staros_enable_child_voice_explicit",
+                "staros_equalizer",
+                "staros_has_hub",
+                "staros_led_light_show_on",
+                "staros_morningShow",
+                "staros_multi_profile",
+                "staros_navigation",
+                "staros_playback",
+                "staros_playlist_transfer",
+                "staros_smartHome",
+                "staros_spotterSettings",
+                "staros_switchTracks",
+                "staros_uiToggleSwitcher",
+                "staros_volume",
+                "sub_pairing",
+                "switch_led",
+                "tg_water_leak_state",
+                "use_controller_wifi",
+                "zigbee_ready",
+            ),
+            "INTEGER": (
+                "scene_brightness",
+                "staros_LedBrightness",
+                "staros_led_equalizer_duration",
+            ),
+            "ENUM": (
+                "category_override",
+                "position",
+                "staros_age_mode",
+            ),
+            "FLOAT": ("hvac_temp_set_float",),
+        }
+        values = {"BOOL": False, "INTEGER": 0, "ENUM": "auto", "FLOAT": 21.5}
+        reported = [
+            _v(key, kind, **{kind.lower() + "_value": values[kind]})
+            for kind, keys in snapshot.items()
+            for key in keys
+        ]
+        reported.append(_v("staros_new_feature", "BOOL", bool_value=True))
+        issues = validate_reported_state(device_id="speaker", reported_state=reported)
+        assert [(issue.key, issue.type) for issue in issues] == [
+            ("staros_new_feature", "unknown_attr_key")
+        ]
+
     def test_unseen_key_surfaces_info_finding(self) -> None:
         issues = validate_reported_state(
             device_id="dev-1",
@@ -145,6 +205,25 @@ class TestUnknownAttrKey:
 
 
 class TestCollector:
+    def test_repeated_unknown_keys_are_quiet_until_the_device_recovers(self) -> None:
+        collector = ValidationCollector()
+        seen: list[list[ValidationIssue]] = []
+        collector.subscribe(seen.append)
+        rows = [_v("new_a", "BOOL", bool_value=True), _v("new_b", "INTEGER", integer_value=1)]
+        collector.observe_reported_state("one", rows)
+        assert len(collector.observe_reported_state("one", reversed(rows))) == 2
+        assert len(collector.snapshot()["recent"]) == 2
+        assert len(collector.snapshot()["by_device"]["one"]) == 2
+        assert len(seen) == 1
+
+        collector.observe_reported_state("two", rows)
+        collector.observe_reported_state("one", [])
+        collector.observe_reported_state("one", rows)
+        assert len(seen) == 3
+        # A bad value must still be reported even if the key is unchanged.
+        collector.observe_reported_state("one", [_v("new_a", "BOOL"), rows[1]])
+        assert any(issue.type == "missing_typed_value" for issue in seen[3])
+
     def test_record_replaces_per_device_view(self) -> None:
         # Per-device snapshot must flip back to empty when the next
         # snapshot is clean — otherwise fixes never surface in the UI.
@@ -231,3 +310,38 @@ class TestSerialization:
         data = json.dumps(coll.snapshot())
         for field_name in ("device_id", "severity", "type", "description"):
             assert f'"{field_name}"' in data
+
+
+def test_gateway_validation_keeps_panel_contract_for_a_mixed_snapshot():
+    collector = ValidationCollector()
+    rows = [
+        {"key": "button_bottom_left_event", "type": "STRING", "string_value": ""},
+        {"key": "future", "type": "EXPERIMENTAL", "string_value": "private value"},
+        {"key": "online", "type": "BOOL", "integer_value": 0},
+    ]
+    issues = collector.observe_reported_state("speaker", iter(rows))
+    assert [(i.type, i.key, i.severity, i.details) for i in issues] == [
+        ("unknown_attr_key", "future", "info", {}),
+        ("unknown_value_type", "future", "warning", {"actual": "EXPERIMENTAL"}),
+        ("missing_typed_value", "online", "warning", {"expected_field": "bool_value"}),
+    ]
+    assert len({i.ts for i in issues}) == 1
+    assert "private value" not in repr(collector.snapshot())
+    collector.observe_reported_state("speaker", rows)
+    snapshot = collector.snapshot()
+    assert len(snapshot["recent"]) == 6
+    assert snapshot["recent"][3:] == snapshot["by_device"]["speaker"]
+
+
+def test_collector_limits_and_private_fields_reach_panel_safely():
+    collector = ValidationCollector(maxlen=5)
+    collector.resize(1)
+    assert collector.maxlen == 1
+    collector.observe_reported_state(
+        "dev", [{"key": "authorization_token", "type": "Bearer hidden"}]
+    )
+    snapshot = collector.snapshot()
+    assert len(snapshot["recent"]) == 1
+    assert "hidden" not in repr(snapshot)
+    assert "authorization_token" not in repr(snapshot)
+    assert {issue["key"] for issue in snapshot["by_device"]["dev"]} == {"[redacted]"}

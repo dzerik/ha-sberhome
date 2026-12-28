@@ -12,8 +12,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.sberhome.command_tracker import CommandTracker
 from custom_components.sberhome.coordinator import COMMAND_SWEEP_INTERVAL, SberHomeCoordinator
+from custom_components.sberhome.runtime.command_tracker import CommandTracker
 
 
 def _make_coordinator(hass: HomeAssistant) -> SberHomeCoordinator:

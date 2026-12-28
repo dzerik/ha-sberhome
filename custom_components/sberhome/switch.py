@@ -1,4 +1,4 @@
-"""Support for SberHome switches — sbermap-driven (PR #4 + bidirectional PR #9)."""
+"""Support for SberHome switches."""
 
 from __future__ import annotations
 
@@ -9,15 +9,16 @@ from homeassistant.const import STATE_ON, EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from salute_client.home.dto.union import UnionType
 
-from .action_errors import async_translate_cloud_errors
-from .aiosber.dto.union import UnionType
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
 from .const import DOMAIN
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
+from .devices.staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
+from .devices.switch_groups import SberGroupSwitch
 from .entity import SberBaseEntity
-from .sbermap import HaEntityData, build_switch_command
-from .staros_settings_entity import SberStarosSettingBase, async_setup_staros_entities
-from .switch_groups import SberGroupSwitch
+from .runtime.action_errors import async_translate_cloud_errors
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -40,7 +41,7 @@ async def async_setup_entry(
                 entities.append(SberSbermapSwitch(coordinator, device_id, ent))
     async_add_entities(entities)
     async_setup_staros_entities(entry, Platform.SWITCH, SberStarosSettingSwitch, async_add_entities)
-    from .audio_entities import async_setup_audio_entities
+    from .audio.entities import async_setup_audio_entities
 
     async_setup_audio_entities(entry, Platform.SWITCH, async_add_entities)
     known: set[tuple[str, str]] = set()
@@ -112,12 +113,12 @@ class SberSbermapSwitch(SberBaseEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._async_send_attrs(
-            build_switch_command(device_id=self._device_id, state_key=self._state_key, is_on=True)
+            commands.switch(device_id=self._device_id, state_key=self._state_key, is_on=True)
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._async_send_attrs(
-            build_switch_command(device_id=self._device_id, state_key=self._state_key, is_on=False)
+            commands.switch(device_id=self._device_id, state_key=self._state_key, is_on=False)
         )
 
 

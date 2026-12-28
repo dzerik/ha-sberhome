@@ -1,4 +1,12 @@
 {
+  "common": {
+    "sberstack_ui_title": "SberStack UI paneli mavjud emas",
+    "sberstack_ui_limits": "SberStack UI bo‘lmasa, sozlash va diagnostika imkoniyatlari ancha cheklanadi. Ayrim funksiyalar faqat panelda mavjud. Avval sozlangan qurilmalar ishlashda davom etadi.",
+    "sberstack_ui_install": "[SberStack UI ni o‘rnating]({install_url}), Home Assistant ni qayta ishga tushiring va [Qurilmalar va xizmatlar](/config/integrations) bo‘limida SberStack UI ni qo‘shing.",
+    "sberstack_ui_setup": "SberStack UI o‘rnatilgan. Integratsiyani [Qurilmalar va xizmatlar](/config/integrations) bo‘limida qo‘shing.",
+    "sberstack_ui_enable": "[Qurilmalar va xizmatlar](/config/integrations) bo‘limida SberStack UI ni yoqing.",
+    "sberstack_ui_check": "SberStack UI yuklanmadi. [Qurilmalar va xizmatlar](/config/integrations) bo‘limida integratsiya holatini tekshiring va [jurnalni](/config/logs) oching."
+  },
   "config": {
     "step": {
       "user": {
@@ -76,7 +84,7 @@
       "unsupported_authenticator": "Sber qo‘llab-quvvatlanmaydigan tasdiqlash usulini so‘radi. Oynani yoping va Sber ID orqali kirishni tanlang."
     },
     "create_entry": {
-      "default": "Avtorizatsiya muvaffaqiyatli o'tdi. **Qurilmalar avtomatik import qilinmadi** — yon menyudan SberHome panelini oching (yoki [/sberhome](/sberhome) manziliga o'ting) va Home Assistant-ga kerakli qurilmalarni tanlang. Shu paytgacha integratsiya ulangan, lekin entitylar yaratmaydi."
+      "default": "Kirish muvaffaqiyatli amalga oshirildi. «Sozlamalar → Qurilmalar va xizmatlar → SberHome → Sozlash → Qurilmalarni import qilish» boʻlimini oching. Qurilmalar tanlanmaguncha obyektlar yaratilmaydi."
     }
   },
   "options": {
@@ -84,8 +92,18 @@
       "init": {
         "title": "SberHome sozlamalari",
         "menu_options": {
+          "devices": "Qurilmalarni import qilish",
           "settings": "Ulanish sozlamalari",
           "reset_auth": "Avtorizatsiyani tozalash va qayta kirish"
+        }
+      },
+      "devices": {
+        "title": "Qurilmalarni import qilish",
+        "data": {
+          "enabled_device_ids": "Sber qurilmalari"
+        },
+        "data_description": {
+          "enabled_device_ids": "Kerakli qurilmalarni tanlang. Belgini olib tashlasangiz, qurilma va uning obyektlari Home Assistant tizimidan olib tashlanadi. Roʻyxatda yoʻq qurilmalar tanlovi saqlanadi."
         }
       },
       "settings": {
@@ -111,7 +129,10 @@
       "missing_account": "Asl hisobni aniqlab bo‘lmadi. Avtorizatsiya ma’lumotlari o‘chirilmadi: ushbu eski yozuvni tozalash qurilmalarni boshqa hisobga bog‘lashi mumkin."
     },
     "abort": {
-      "reauth_started": "Avtorizatsiya ma’lumotlari tozalandi. Qayta kirish uchun SberHome bildirishnomasini oching."
+      "reauth_started": "Avtorizatsiya ma’lumotlari tozalandi. Qayta kirish uchun SberHome bildirishnomasini oching.",
+      "devices_changed": "Roʻyxat yoki tanlov oʻzgardi. Sozlamalarni qayta oching.",
+      "no_devices": "Mos qurilmalar yoʻq. Maʼlumotlarni yangilang va qayta urinib koʻring.",
+      "not_loaded": "SberHome yuklanishini kuting."
     }
   },
   "services": {
@@ -121,7 +142,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         }
       }
     },
@@ -131,11 +152,11 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         },
         "device_id": {
           "name": "Qurilma ID",
-          "description": "Sber device_id (SberHome panelining «Diagnostika» yorligʻi). Faqat lotin harflari, raqamlar, - va _."
+          "description": "Sber device_id (SberStack → Diagnostika → Uy). Faqat lotin harflari, raqamlar, - va _."
         },
         "state": {
           "name": "Kerakli holat",
@@ -149,7 +170,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         }
       }
     },
@@ -159,7 +180,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         },
         "message": {
           "name": "Xabar",
@@ -177,7 +198,7 @@
       "fields": {
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         },
         "message": {
           "name": "Xabar",
@@ -245,7 +266,7 @@
         },
         "config_entry_id": {
           "name": "Integratsiya yozuvi",
-          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha — SberHome paneli ishlaydigan yozuv."
+          "description": "Chaqiruv yoʻnaltirilgan SberHome yozuvi. Standart boʻyicha birinchi yuklangan yozuv ishlatiladi."
         }
       }
     }
@@ -261,11 +282,11 @@
     },
     "background_poll_disabled": {
       "title": "SberHome ayrim fon yangilanishlarini o'chirdi",
-      "description": "Xatodan keyin quyidagi fon yangilanishlari o'chirildi: {polls}. Qurilmalarni boshqarish ishlaydi, lekin ssenariylar, proshivkalar yoki kolonka ma'lumotlari eskirgan bo'lishi mumkin. Ularni qayta yoqish uchun SberHome panelida «Yangilash» tugmasini bosing yoki integratsiyani qayta yuklang."
+      "description": "Xatodan keyin quyidagi fon yangilanishlari o'chirildi: {polls}. Qurilmalarni boshqarish ishlaydi, lekin ssenariylar, proshivkalar yoki kolonka ma'lumotlari eskirgan bo'lishi mumkin. Ularni qayta yoqish uchun sberhome.refresh amalini bajaring yoki integratsiyani qayta yuklang."
     },
     "multiple_config_entries": {
-      "title": "Bir nechta SberHome yozuvi: panel faqat bittasini boshqaradi",
-      "description": "SberHome bitta Home Assistant uchun bitta Sber akkauntini qo'llab-quvvatlaydi, hozir esa integratsiya yozuvlari {count} ta. SberHome paneli faqat «{active}» yozuvi bilan ishlaydi. Qolgan yozuvlar ({others}) paneldan boshqarilmaydi: ular uchun qurilmalarni tanlab bo'lmaydi va ular panelda ko'rinmaydi. Ulardagi mavjud obyektlar siz bu yozuvlarni o'chirmaguningizcha ishlashda davom etadi. Home Assistant ortiqcha yozuvlarni o'zi o'chirmaydi va yangisini qo'shishga endi ruxsat bermaydi. Ortiqcha yozuvlarni «Sozlamalar → Qurilmalar va xizmatlar → SberHome» bo'limida o'chiring. Boshqa akkaunt kerak bo'lsa, SberHome'ning barcha yozuvlarini o'chiring va kerakli akkaunt bilan kirib, integratsiyani qaytadan qo'shing."
+      "title": "Bir nechta SberHome yozuvi",
+      "description": "SberHome bitta Sber akkauntini qoʻllab-quvvatlaydi. Yozuvlar soni — {count}. WebSocket buyruqlari uchun «{active}» yozuvi ishlatiladi. Qolgan yozuvlar ({others}) saqlanadi. «Sozlamalar → Qurilmalar va xizmatlar → SberHome» boʻlimini tekshiring."
     }
   },
   "entity": {
@@ -588,6 +609,9 @@
     },
     "rate_limited": {
       "message": "Sber buluti so'rovlar chastotasini chekladi. Bir daqiqadan so'ng qayta urinib ko'ring."
+    },
+    "equalizer_changed": {
+      "message": "Ekvalayzer sozlamalarini qoʻllab boʻlmadi. Karnay sozlamalarini yangilang va stereo juftlik tarkibi hamda chastota diapazonlari darajalarini tekshiring."
     },
     "command_rejected": {
       "message": "Sber buluti buyruqni noto'g'ri deb rad etdi (HTTP {status}). O'rnatmoqchi bo'lgan qiymatni tekshiring."

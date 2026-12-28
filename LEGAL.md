@@ -113,7 +113,7 @@ anti-bot `rsa_data` ритуал, persistent `X-Device-ID`, refresh-rotation
 — распространяется под MIT-license, явно допускающей повторное
 использование с сохранением copyright notice. Атрибуция приведена в:
 - README.md (раздел «Благодарности»);
-- модульной docstring `aiosber/auth/csafront.py`;
+- модульной docstring [`salute_client.home.auth.csafront`](https://github.com/dzerik/salute-client/blob/main/src/salute_client/home/auth/csafront.py);
 - CHANGELOG.md для v5.1.0;
 - описании GitHub-релиза v5.1.0.
 

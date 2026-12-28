@@ -1,5 +1,10 @@
 # SberHome for Home Assistant
 
+> [!IMPORTANT]
+> **Кандидат в стабильный выпуск.** Панель переехала в SberStack UI. Существующие записи SberHome оставьте на месте. Улучшили распознавание устройств, которые этот же Home Assistant публикует через MQTT Bridge, и настройки СберБум 2.0.
+>
+> Перед обновлением сделайте полную резервную копию Home Assistant. Обновите используемые интеграции вместе и перезапустите HA. [Как перенести настройки, профиль и карточки](https://github.com/dzerik/ha-sberstack-ui/blob/v1.10.0b9/docs/migration.md).
+
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![GitHub Release](https://img.shields.io/github/v/release/dzerik/ha-sberhome)](https://github.com/dzerik/ha-sberhome/releases)
 [![Downloads](https://img.shields.io/github/downloads/dzerik/ha-sberhome/total?color=41BDF5&label=downloads)](https://github.com/dzerik/ha-sberhome/releases)
@@ -21,24 +26,22 @@
 сторонних клиентов и может изменить без предупреждения (см.
 «[Известные ограничения](#известные-ограничения)»).
 
-## 🔊 Работает в паре с SberBoom (`sboom_ha`)
+## Переход на SberHome 7.0
 
-Для **колонок Сбер** есть родственная интеграция
-[**sboom_ha**](https://github.com/TohaRG2/sboom_ha) — локальное управление плеером
-(медиа, громкость, каталог Звука) + Lovelace-карточка
-[**ha-sboom-card**](https://github.com/dzerik/ha-sboom-card). Вместе они дают
-**полный контроль над колонкой из одной карточки устройства**:
+В версии 7.0 у SberHome больше нет собственной панели в боковом меню. При обновлении
+сохраните действующую запись интеграции. Заново входить в аккаунт, импортировать
+устройства или пересоздавать автоматизации не требуется.
 
-- **sberhome** (эта интеграция) — облачные настройки колонки: **эквалайзер**
-  (пресеты «Ровный/Эмбиент/Басы/Голос», 5 полос), детские ограничения, звуковой
-  отклик, режимы — по каналу `/v18`.
-- **sboom_ha** — локальное воспроизведение, обложки, транспорт, поиск по каталогу.
+- Чтобы изменить выбор устройств, откройте **Настройки → Устройства и службы → SberHome → Настроить → Импорт устройств**. Отметьте нужные устройства и сохраните выбор. Если снять отметку, Home Assistant удалит соответствующие сущности SberHome. В приложении «Салют!» устройство останется. Выбор временно отсутствующих устройств сохраняется.
+- Вход в аккаунт, настройки подключения, действия и сущности HA доступны без дополнительной панели.
+- Для графического управления установите отдельную интеграцию **[SberStack UI](https://github.com/dzerik/ha-sberstack-ui)**. Администратору доступны **SberStack → Салют** (`/sberstack/home`) и **SberStack → Диагностика → Салют** (`/sberstack/diagnostics/home`). Обновите закладки, старый адрес панели удалён.
+- Для локального управления воспроизведением на колонках можно дополнительно подключить **SBoom** (`sboom_ha`). При совпадении серийного номера Home Assistant объединяет плеер с облачными настройками колонки от SberHome.
 
-Обе интеграции **автоматически сливаются в одно HA-устройство** колонки (общий
-serial), а панель/карточка SberBoom показывает эквалайзер и настройки прямо под
-обложкой. Управляйте настройками через **/v18-сущности** («Звуковой отклик»,
-«Ограничения для детей/всех», «Детский профиль в музыке»); gateway-зеркала
-(`sensor`/`binary_sensor`) — только для чтения.
+Если SberStack UI недоступен, Home Assistant покажет одно уведомление для всех четырёх интеграций. В нём будет подсказка, как установить панель, добавить её в HA или включить. После загрузки панели уведомление исчезнет. Если Вы пользуетесь только сущностями и действиями HA, уведомление можно закрыть.
+
+## Сценарии и настройка дома
+
+В разделе **SberStack → Салют → Автоматизации** доступны журнал, проверка условий без запуска, копии сценариев и мастер автоматизаций. Для продолжения сценария в HA можно также установить [шаблон](blueprints/automation/scenario_actions.yaml). В [справочнике](USAGE.md#шаблоны-и-продолжение-в-ha) описаны сопоставление комнат и пространств, настройка нескольких колонок и локальные профили эквалайзера.
 
 ## Благодарности
 
@@ -56,7 +59,7 @@ serial), а панель/карточка SberBoom показывает эква
 MIT-license). Все endpoint'ы, заголовки, anti-bot `rsa_data` ритуал,
 persistent `X-Device-ID`, шаги refresh-rotation — переиспользованы
 оттуда без изменений по существу; портировано на Python/asyncio и
-интегрировано в общий `aiosber`-стек. Огромная благодарность автору
+интегрировано в общий `salute-client`-стек. Огромная благодарность автору
 открытой реализации — без неё бета-путь не появился бы.
 
 
@@ -136,7 +139,7 @@ flowchart LR
 
 - **🎙️ Voice Intents UI** — bidirectional bridge с Sber-сценариями.
   Создавай / редактируй / удаляй / запускай Sber-scenarios прямо из HA
-  UI (вкладка «Voice Intents»). Schema-driven extensible форма, picker
+  UI (вкладка «Сценарии»). Schema-driven extensible форма, picker
   всех Sber-устройств без HA-enabled фильтра. Sber-сценарии фразой
   пробрасываются в HA как `sberhome_intent` event для автоматизаций.
   Подробности в секции [«Что нового в 4.x»](#что-нового-в-4x--examples).
@@ -178,9 +181,8 @@ flowchart LR
   экспонирует `sensor.<hub>_subdevice_count` — сколько связанных
   через хаб устройств.
 - **Opt-in picker** — устройства не создаются в HA автоматически; вы
-  выбираете нужные во встроенной панели. Неподдерживаемые категории
-  визуально приглушаются с бейджем «не поддерживается» и не
-  включаются (server-side guard).
+  выбираете нужные в параметрах SberHome или в SberStack. Интеграция
+  проверяет, поддерживается ли выбранная категория.
 - **Real-time WebSocket push** — изменение состояния датчика в Сбер
   → мгновенно в HA (обычно <2 сек).
 - **Adaptive polling** — когда WS активен, REST-опрос раз в 10 минут
@@ -197,7 +199,7 @@ flowchart LR
 - **Pairing WS surface** — 8 WS-команд поверх `PairingAPI` (Wi-Fi /
   Zigbee / Matter handshake) для будущего custom-panel «Add device»
   wizard. Полноценный config_flow UI пока не реализован, surface готов.
-- **Встроенная панель DevTools** (вкладка Monitor в сайдбаре):
+- **Инструменты разработчика** в **SberStack → Диагностика → Салют → Мониторинг**:
   - **State Diffs** — дельта `reported_state` вместо
     полного payload'а, чтобы увидеть что именно поменялось.
   - **Command Confirmation Tracker** — ловит silent rejection от Sber
@@ -347,91 +349,46 @@ Zigbee/Matter readiness + position select + LED-индикатор. У «Сбе�
 
 ## Что нового в 4.x — examples
 
-### 🎙️ Voice intents — bidirectional bridge с Sber-сценариями
+### Сценарии Сбера и автоматизации Home Assistant
 
-Главная фича 4.x: **двустороннее управление Sber-сценариями из HA + ловля
-голосовых команд через Sber-колонку как HA event'ы**. Не нужно мобильное
-приложение «Салют!» для типичных сценариев — вся работа из вкладки
-«Voice Intents» в SberHome panel.
+Откройте **SberStack → Салют → Автоматизации → Сценарии**. В панели можно создавать, редактировать и дублировать сценарии, управлять автозапуском и смотреть журнал выбранного дома.
 
-#### Что умеет
+- **Запустить в Салюте** (▶) после подтверждения вызывает реальный `POST /scenario/v2/scenario/{id}/run`. Сработают облачные действия, в том числе управление устройствами. Также могут запуститься связанные автоматизации Home Assistant.
+- **Проверить без запуска** в меню сценария сравнивает условия с локальными данными и показывает возможные совпадения со слушателями. Проверка не отправляет команды и события.
+- **Продолжить в Home Assistant** готовит YAML автоматизации для выбранного сценария и действия. Поддерживаются свет, сцены, скрипты и музыка на колонке или стереопаре SBoom.
 
-- **Создавать / редактировать / удалять Sber-сценарии прямо из HA UI.**
-  Schema-driven форма: имя + триггеры (голосовые фразы / расписание /
-  состояние устройства) + actions (TTS / команда устройству /
-  команда ассистенту текстом на колонку / включить-выключить другой
-  сценарий / SMS / push / HA-event-only).
-- **Запустить сценарий по кнопке** (▶ Test) — реальный программный run
-  через `POST /scenario/v2/scenario/{id}/run` (то же что кнопка
-  «Запустить действие» в Sber-приложении). Колонка озвучит TTS,
-  выполнит device-команду, и т.п.
-- **Ловить срабатывания** через `sberhome_intent` HA event — для любого
-  Sber-сценария (включая созданные руками в мобилке). Без виртуальных
-  кнопок-посредников: подписан на `scenario_widgets` WS-топик,
-  получает push при каждом срабатывании, дёргает `/scenario/v2/event`
-  для metadata, fire'ит HA event.
-- **Picker колонок не ограничен HA enabled-set**. При выборе устройства
-  для TTS-action виден весь Sber-side list (даже колонки не подключённые
-  в HA через picker) — Sber выполнит сценарий в облаке, HA-import не
-  нужен.
-- **Live `last_fired_at`**. В UI видно когда последний раз сценарий
-  сработал, обновляется real-time через event-bus subscription.
-- **Forward-compat для незнакомых Sber-actions** (новые task types,
-  RegimeCommand и т.п.) — UI помечает «sber-only» и сохраняет
-  raw_extras при update без потерь.
+[Управление, журнал и копирование сценариев](USAGE.md#сценарии) описаны в справочнике.
 
-#### Где найти в HA UI
+#### Голосовая команда запускает автоматизацию
 
-```
-HA → SberHome (sidebar) → вкладка Voice Intents
-┌────────────────────────────────────────────────────────────┐
-│ Воice Intents                          [+ Новый intent]    │
-├────────────────────────────────────────────────────────────┤
-│ Утренний кофе                          🔥 2 мин назад      │
-│ «утренний кофе», «сделай кофе»                             │
-│ tts                          [▶ Test] [✎] [🗑]             │
-├────────────────────────────────────────────────────────────┤
-│ Холодно                                ── Sber-only ──     │
-│ «Холодно»                                                  │
-│ trigger_notify              [▶ Test] [✎] [🗑]              │
-└────────────────────────────────────────────────────────────┘
-```
-
-#### Use-case: голосовая команда → HA автоматизация
+Пример для редактора одной автоматизации в режиме YAML. Замените идентификатор сценария и сущность света своими.
 
 ```yaml
-# automations.yaml — сценарий «Маркер один» создан в Sber-приложении
-# или через нашу UI-вкладку (с любыми actions: TTS, push, ничего)
-automation:
-  - alias: HA reacts to Sber voice intent
-    trigger:
-      - platform: event
-        event_type: sberhome_intent
-        event_data:
-          name: "Маркер один"
-    action:
-      - service: notify.persistent_notification
-        data:
-          message: "Sber-сценарий «{{ trigger.event.data.name }}» сработал!"
-          title: Voice intent caught
+alias: "Включить свет по голосовой команде"
+triggers:
+  - trigger: event
+    event_type: sberhome_intent
+    event_data:
+      source: sber_only
+      scenario_id: "sc-1"
+      type: SUCCESS
+      trigger_type: PHRASES
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.living_room
+mode: single
 ```
 
-Payload event'а: `{name, scenario_id, event_time, type, account_id, simulated}`.
-
-`simulated: true` маркирует HA-side test-симуляции — реальные срабатывания
-от голоса колонки имеют `simulated: false` (или поле отсутствует).
-
-Latency end-to-end (произнесение фразы → trigger в HA): **~300-500 мс**.
+Фильтр `source: sber_only` исключает повторные события от слушателей. Для всех успешных запусков, включая ручные, удалите строку `trigger_type: PHRASES`. [Поля события и примеры](USAGE.md#ha-events--sberhome_intent).
 
 #### Use-case: HA-автоматизация → колонка озвучивает текст
 
 Нет прямого «say arbitrary text» REST-API в Sber Gateway, но есть
 работающий путь через named-сценарий:
 
-1. В UI вкладке **Voice Intents** создаёшь intent например «уведомление
-   о температуре»: action = TTS «Включаю обогрев», device = SberBoom Home.
-2. В HA-автоматизации триггеришь Sber-сценарий через `sberhome.run_scenario`
-   service (запускает через REST). Колонка озвучит фразу.
+1. В разделе **Сценарии** создайте сценарий «Уведомление о температуре». Выберите действие озвучки текста «Включаю обогрев» и нужную колонку.
+2. В автоматизации вызовите `button.press` для кнопки запуска этого сценария. Колонка озвучит фразу.
 
 ```yaml
 automation:
@@ -494,8 +451,11 @@ automation:
 #### WS-эндпоинты (для custom panel/cards)
 
 ```javascript
-// Список intent'ов
-await hass.callWS({ type: "sberhome/intents/list" });
+// Список сценариев с журналом запусков
+const { intents, history } = await hass.callWS({
+  type: "sberhome/intents/list",
+  include_history: true
+});
 
 // Schema для динамической UI-формы (action types + fields)
 await hass.callWS({ type: "sberhome/intents/schema" });
@@ -506,7 +466,7 @@ await hass.callWS({
   category: "sber_speaker"
 });
 
-// Create / update / delete / get / test
+// Создание сценария в облаке
 await hass.callWS({
   type: "sberhome/intents/create",
   spec: {
@@ -517,11 +477,18 @@ await hass.callWS({
     }}]
   }
 });
-await hass.callWS({
-  type: "sberhome/intents/test",
-  intent_id: "sc-1"
-});
+// Локальная проверка выбранного сценария из списка
+const selected = intents.find((item) => item.id === "sc-1");
+if (selected) {
+  const { id, name, home_id, phrases, triggers } = selected;
+  await hass.callWS({
+    type: "sberhome/intents/preview",
+    spec: { id, name, home_id, phrases, triggers }
+  });
+}
 ```
+
+Команда `sberhome/intents/control` принимает `intent_id`, `home_id`, `operation` (`run`, `stop`, `cancel`, `enable`, `disable`) и требует явного `confirmed: true`. Устаревшая команда `sberhome/intents/test` также требует подтверждения и по-прежнему запускает реальные действия. После обновления перезагрузите страницу панели.
 
 #### Расширяемость (для разработчиков)
 
@@ -529,7 +496,7 @@ Backend `intents/registry.py` использует ActionRegistry pattern — д
 новый action_type = одна запись + 2 функции (encode/decode). UI получит
 новую option автоматически через `intents/schema`. Добавить новый
 field type в форме (например `slider`, `color_picker`) = ~20 строк JS
-в `_renderInputForType` в `sberhome-intent-modal.js`.
+в `_renderInputForType` в `house/components/intent-modal.js` проекта SberStack UI.
 
 Forward-compat: незнакомые поля Sber wire-формата сохраняются в
 `IntentSpec.raw_extras` и мерджатся обратно при update. Sber может
@@ -631,7 +598,7 @@ rollout, HA-side install не реализован).
 
 ### WebSocket API для custom Lit-cards / panel-extensions
 
-Все API-домены `aiosber` доступны через `coordinator.client`:
+Все API-домены `salute_client.home` доступны через `coordinator.client`:
 
 ```javascript
 // В custom panel или HACS-карте
@@ -686,8 +653,7 @@ URL: `https://github.com/dzerik/ha-sberhome`, Category: *Integration*.
 показывает ошибку, и шаг можно повторить; запись без работающего подключения
 не создаётся.
 
-После входа **устройства не импортируются автоматически**: откройте панель
-**SberHome** в боковом меню и отметьте нужные устройства. Пока не отмечено ни
+После входа откройте **Настройки → Устройства и службы → SberHome → Настроить → Импорт устройств**. Отметьте нужные устройства и сохраните выбор. Пока не отмечено ни
 одно, запись подключена, но сущностей (включая сценарии, «Я дома» и
 уведомления TTS/TTC) не создаёт.
 
@@ -784,7 +750,7 @@ cookies браузера и ранее созданные резервные к�
 ## Параметры интеграции
 
 **Настройки → Устройства и службы → SberHome → Настроить → Настройки подключения**. Те же три
-параметра меняются во вкладке **Settings** панели SberHome. Изменения
+параметра меняются в **SberStack → Салют → Настройки**. Изменения
 применяются сразу, без перезагрузки записи.
 
 | Параметр | По умолчанию | Диапазон | Что делает |
@@ -795,7 +761,7 @@ cookies браузера и ранее созданные резервные к�
 
 Остальное настраивается не в этой форме:
 
-- **Выбор устройств** — в панели SberHome (вкладка Devices). Изменение выбора
+- **Выбор устройств** — в параметрах SberHome, **Импорт устройств**. Изменение выбора
   перезагружает запись.
 - **Голосовые команды и слушатели из YAML** — секция `sberhome:` в
   `configuration.yaml`, см. [USAGE.md → YAML-конфигурация](USAGE.md#yaml-конфигурация).
@@ -816,20 +782,19 @@ cookies браузера и ранее созданные резервные к�
 
 - Home Assistant удаляет запись вместе с сохранёнными токенами, а также
   устройства и сущности SberHome. Устройство колонки, объединённое с
-  интеграцией `sboom_ha`, остаётся с сущностями `sboom_ha`. Панель SberHome
-  пропадает из бокового меню.
+  интеграцией `sboom_ha`, остаётся с сущностями `sboom_ha`. Если других записей нет, в SberStack
+  пропадают разделы SberHome.
 - **В облаке Сбера ничего не удаляется и не отключается.** Устройства, дома и
   комнаты остаются в приложении «Салют!». Интеграция не отзывает токены на
   стороне Сбера — она просто перестаёт ими пользоваться.
 - Сценарии, созданные интеграцией, остаются в облаке, их нужно удалить в
   приложении «Салют!» вручную: сценарии-заготовки `Sber TTS surrogate (<дом>) [home_id=…]`
   и `Sber TTC surrogate (<дом>) [home_id=…]`, голосовые команды из
-  `configuration.yaml` и голосовые сценарии, созданные в панели (Automations →
-  Scenarios).
+  `configuration.yaml` и голосовые сценарии, созданные в SberStack (Дом → Автоматизации →
+  Сценарии).
 
-Одно устройство убирается из Home Assistant снятием отметки в панели
-SberHome: запись устройства удаляется из реестра, а в приложении «Салют!»
-устройство остаётся.
+Чтобы убрать одно устройство из Home Assistant, снимите с него отметку в
+**Импорте устройств**. В приложении «Салют!» устройство останется.
 
 ## Решение проблем
 
@@ -925,8 +890,7 @@ SberHome: запись устройства удаляется из реестр
 ### «SberHome отключил часть фоновых обновлений»
 
 Опрос сценариев, прошивок, хабов, индикатора или настроек колонок завершился
-ошибкой и остановлен (названия опросов перечислены в сообщении). Управление устройствами работает. Нажмите **«Обновить»** в панели
-SberHome или перезагрузите запись.
+ошибкой и остановлен (названия опросов перечислены в сообщении). Управление устройствами работает. Выполните действие `sberhome.refresh` или перезагрузите запись.
 
 ### «Обнаружена другая интеграция Sber»
 
@@ -934,7 +898,7 @@ SberHome или перезагрузите запись.
 интеграции перехватывают обновления друг друга. Оставьте включённой одну из
 них.
 
-### «Несколько записей SberHome: панель управляет только одной»
+### «Несколько записей SberHome»
 
 Остались записи, созданные до ограничения «одна запись». Удалите лишние в
 **Настройки → Устройства и службы → SberHome**. Для другого аккаунта удалите
@@ -942,9 +906,10 @@ SberHome или перезагрузите запись.
 
 ### После настройки нет ни одной сущности
 
-Так и задумано: откройте панель SberHome и отметьте устройства. Новые
-устройства из приложения «Салют!» появляются в панели после очередного опроса
-облака (при подключённом WebSocket — до 10 минут) или по кнопке «Обновить».
+Откройте **Настройки → Устройства и службы → SberHome → Настроить → Импорт устройств**
+и отметьте устройства. Новые устройства из приложения «Салют!» доступны
+после очередного опроса облака (при подключённом WebSocket — до 10 минут)
+или после выполнения действия `sberhome.refresh`.
 
 ### Действие завершается ошибкой «Облако Сбера отказало в доступе к объекту»
 
@@ -1004,9 +969,9 @@ Home Assistant должен иметь доступ по HTTPS к хостам:
   Все дома этого аккаунта поддерживаются.
 - **Вход по SMS — бета.** При входе по SMS недоступны настройки колонок.
   Сменить способ входа можно только удалив и добавив запись заново.
-- **Устройства не добавляются сами.** Их нужно отметить в панели; сценарии,
+- **Устройства не добавляются сами.** Отметьте нужные в параметрах интеграции. Сценарии,
   группы и новые устройства появляются как сущности после перезагрузки записи
-  (происходит и при изменении выбора устройств в панели).
+  (происходит и при изменении выбора устройств).
 - **Прошивки не устанавливаются из Home Assistant** — обновление только
   показывает доступную версию, установкой управляет облако Сбера.
 - **TTS/TTC surrogate** работают через сценарий-заготовку в облаке: 2–3 запроса
@@ -1081,12 +1046,12 @@ data:
     - "<raw-sber-device-uuid>"
 ```
 
-`device_ids` — UUID Сбера из панели Devices, а не HA device_id/entity_id.
+`device_ids` — UUID Сбера из раздела «Устройства» SberStack, а не HA device_id/entity_id.
 Без списка сервис отправляет сообщение всем колонкам всех домов.
 `notify.send_message` с прежней notify-сущностью адресует все колонки её дома;
 для явного выбора колонок используйте `sberhome.tts_send`.
 
-Во вкладке **Automations → 🔊 TTS** остаются выбор дома, колонок, текст,
+Во вкладке **Автоматизации → Озвучка** остаются выбор дома, колонок, текст,
 проверка и пример YAML. Кнопка создания сценария больше не нужна.
 Сообщение после рендеринга шаблона должно содержать 1–1000 символов.
 
@@ -1122,7 +1087,7 @@ automation:
 
 Под капотом: сценарий-болванка per home с задачей `HEAD_DIALOG_COMMAND`
 (каноничная форма, проверено голосом), PUT текста → POST /run. Управление и
-тест — панель → **Automations** → segment **🎙 Команда** (статус, «Создать
+тест — **SberStack → Салют → Автоматизации → Команда** (статус, «Создать
 сейчас», тестовое поле команды + latency, Jinja-шаблоны, YAML-сниппет).
 Ограничения по колонкам/латентности/rate — те же, что у TTS.
 
@@ -1153,6 +1118,8 @@ automation:
       platform: event
       event_type: sberhome_intent
       event_data:
+        source: listener
+        type: SUCCESS
         slug: morning_time
     action: ...
 ```
@@ -1182,7 +1149,7 @@ Sber-сценарий с TIME/DEVICE/GEO_TIME-триггером должен б
 
 ## Voice intents через YAML (v5.2.0+)
 
-Помимо UI-вкладки «Voice Intents», голосовые сценарии можно
+Помимо UI-вкладки «Сценарии», голосовые сценарии можно
 описывать декларативно в `configuration.yaml` — удобно для
 version-control'а и воспроизводимых deployments.
 
@@ -1198,7 +1165,6 @@ sberhome:
       enabled: true
       description: "Утренний сценарий"     # optional
       actions:
-        - type: ha_event_only              # просто fire HA-event sberhome_intent
         - type: tts                        # озвучивание через колонки
           phrase: "Доброе утро!"
           device_ids: ["speaker-id-1"]
@@ -1214,7 +1180,9 @@ sberhome:
       home: "Дача"                         # сценарий пойдёт в дом «Дача»
       phrases: ["спокойной ночи"]
       actions:
-        - type: ha_event_only
+        - type: tts
+          phrase: "Спокойной ночи!"
+          device_ids: ["speaker-id-2"]
 ```
 
 **Указание дома** (v5.3.0+):
@@ -1255,7 +1223,9 @@ Developer Tools → Services, без перезапуска HA. Он переч�
     platform: event
     event_type: sberhome_intent
     event_data:
-      name: "Доброе утро"
+      source: sber_only
+      type: SUCCESS
+      scenario_id: "sc-1"
       trigger_type: PHRASES     # только голосовое срабатывание
   action:
     - service: light.turn_on
@@ -1266,7 +1236,9 @@ Developer Tools → Services, без перезапуска HA. Он переч�
 **Payload `sberhome_intent` event** (что приходит из Sber):
 
 - `name` — имя сценария.
-- `scenario_id` — UUID сценария (`object_id`).
+- `scenario_id` — идентификатор сценария (`object_id`).
+- `source` — `sber_only` для базового события или `listener` для слушателя.
+- `slug` — идентификатор слушателя или `null` в базовом событии.
 - `event_time` — ISO-8601 UTC с микросекундами.
 - `type` — `SUCCESS` / `ERROR` / `CANCELLED`.
 - `trigger_type` — `PHRASES` (голос) / `TIME` (расписание) /
@@ -1281,9 +1253,9 @@ Developer Tools → Services, без перезапуска HA. Он переч�
 > **Sber API не передаёт распознанный STT-текст** (что именно сказал
 > пользователь). Доступен только сам факт срабатывания + тип триггера.
 > Чтобы различать «доброе утро» от «проснуться» — создавайте отдельные
-> intent'ы под каждую фразу: HA-automation фильтрует по `name`.
+> сценарии под каждую фразу и фильтруйте по `scenario_id`.
 
-Поддерживаемые action-типы: `ha_event_only`, `tts`, `device_command`,
+Для создания нужен хотя бы один облачный шаг. В панели доступны `tts`, `device_command`,
 `trigger_notify`, `speaker_text`, `scenario_status`, `sms` и
 `regime_command` (6.4.0b1+). Последний позволяет редактировать список команд
 ассистенту для утра, вечера и ночи: период, колонку и текст. На каждый период
@@ -1293,15 +1265,27 @@ Developer Tools → Services, без перезапуска HA. Он переч�
 
 ## Архитектура
 
-Проект разделён на два слоя:
+Home Assistant устанавливает библиотеки SberHome из PyPI по версиям в
+`manifest.json`. Для первой установки и обновления зависимостей нужен доступ
+к PyPI. Настройки, учётная запись, привязки устройств и сценарии сохраняются.
 
-### `custom_components/sberhome/aiosber/` — standalone async-ядро
+[salute-mapper](https://pypi.org/project/salute-mapper/) сопоставляет устройства
+с сущностями Home Assistant и использует справочник
+[salute-c2c-spec](https://pypi.org/project/salute-c2c-spec/).
+[salute-scenarios](https://pypi.org/project/salute-scenarios/) разбирает и
+собирает документы редактора сценариев.
 
-Чистый async Python-клиент Sber Gateway API без зависимостей от
-Home Assistant. Готов к выделению в отдельный PyPI-пакет.
+### Облачный клиент и SberCast
+
+SberHome использует модули `home`, `cast` и `audio` из
+[salute-client](https://pypi.org/project/salute-client/).
+Если установлен SBoom, обе интеграции используют общие версии клиента и маппера.
+
+Для [запуска примеров без Home Assistant](examples/README.md) установите пакет
+с группой зависимостей `home` в отдельное окружение Python.
 
 ```python
-from custom_components.sberhome.aiosber import (
+from salute_client.home import (
     SberClient, AttributeValueDto, AttrKey, ColorValue,
 )
 
@@ -1331,7 +1315,7 @@ CLI-примеры в `examples/list_devices.py`, `set_color.py`, `ws_listen.py`
 
 ### `custom_components/sberhome/` — HA-адаптер
 
-Тонкий слой поверх `aiosber/`. **15 платформ**: light, switch, sensor,
+Тонкий слой поверх `salute-client`. **15 платформ**: light, switch, sensor,
 binary_sensor, climate, cover, fan, humidifier, media_player,
 number, select, event, button, vacuum, **update**.
 
@@ -1341,35 +1325,15 @@ HA-кода (платформы, WS-эндпоинты, кастомные па�
 
 ### `custom_components/sberhome/intents/` — Voice Intents subsystem (4.x)
 
-Layered architecture для bidirectional bridge с Sber-сценариями:
+Обработка изменений сценариев
 
-```
-┌──────────────────────────────────────────────────────┐
-│  UI: sberhome-intents-view + sberhome-intent-modal   │  Lit + schema-driven
-└──────────────────────────────────────────────────────┘
-                        ▼
-┌──────────────────────────────────────────────────────┐
-│  WS endpoints — sberhome/intents/{list,get,create,    │  websocket_api/intents.py
-│  update,delete,test,schema,devices_for_picker}        │
-└──────────────────────────────────────────────────────┘
-                        ▼
-┌──────────────────────────────────────────────────────┐
-│  IntentService — high-level CRUD + last_fired_at     │  intents/service.py
-└──────────────────────────────────────────────────────┘
-                        ▼
-┌──────────────────────────────────────────────────────┐
-│  IntentEncoder — IntentSpec ↔ Sber wire JSON         │  intents/encoder.py
-│  с forward-compat raw_extras для unknown полей        │
-└──────────────────────────────────────────────────────┘
-                        ▼
-┌──────────────────────────────────────────────────────┐
-│  ActionRegistry — extensibility hub                  │  intents/registry.py
-│  + IntentSpec / IntentAction / FieldSpec             │  intents/spec.py
-└──────────────────────────────────────────────────────┘
-                        ▼
-┌──────────────────────────────────────────────────────┐
-│  ScenarioAPI (aiosber) — REST endpoints              │  aiosber/api/scenarios.py
-└──────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    UI["SberStack UI · Дом"] --> WS["websocket_api/intents.py"]
+    WS --> Service["IntentService"]
+    Service --> Encoder["IntentEncoder"]
+    Encoder --> Registry["ActionRegistry · IntentSpec · FieldSpec"]
+    Service --> API["ScenarioAPI · salute_client/home/api/scenarios.py"]
 ```
 
 Добавить новый action_type (например IFTTT-webhook): одна запись в

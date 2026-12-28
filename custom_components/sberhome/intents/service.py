@@ -6,19 +6,31 @@ WS endpoints (`websocket_api/intents.py`) делегируют сюда. Сам 
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ServiceValidationError, TemplateError
 from homeassistant.helpers.template import Template
+from salute_scenarios import ScenarioEditError, decode_scenario, prepare_create, prepare_update
+from salute_scenarios.schedules import ScheduleError
+from salute_scenarios.spec import IntentSpec
 
 from ..const import DOMAIN, MESSAGE_TEMPLATE_ERROR
-from .encoder import decode_scenario, encode_scenario
-from .schedules import ScheduleError
-from .spec import IntentSpec
+from .dispatcher import extract_trigger_type, parse_event_time
 
 if TYPE_CHECKING:
     from ..coordinator import SberHomeCoordinator
+
+
+@dataclass(slots=True)
+class IntentHistory:
+    """Display-safe subset of recent events. Never expose raw data or account IDs."""
+
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    unavailable: list[str] = field(default_factory=list)
 
 
 class IntentService:
@@ -35,7 +47,7 @@ class IntentService:
     # ------------------------------------------------------------------
     # Read
     # ------------------------------------------------------------------
-    async def list_intents(self) -> list[IntentSpec]:
+    async def list_intents(self, history: IntentHistory | None = None) -> list[IntentSpec]:
         """Все сценарии Sber как IntentSpec'ы.
 
         Дёргает /scenario/v2/scenario, parsing в spec'ы. Кэш сценариев
@@ -52,20 +64,24 @@ class IntentService:
         scenarios = _extract_scenarios_list(payload)
         specs = [decode_scenario(s) for s in scenarios]
         # Заполняем last_fired_at из event log (best-effort).
-        await self._populate_last_fired_at(specs)
+        await self._populate_last_fired_at(specs, history)
         return specs
 
     async def get_intent(self, scenario_id: str) -> IntentSpec | None:
         """Один сценарий по id, или None если не найден."""
+        spec = await self._read_intent(scenario_id)
+        if spec is not None:
+            await self._populate_last_fired_at([spec])
+        return spec
+
+    async def _read_intent(self, scenario_id: str) -> IntentSpec | None:
         resp = await self._coord.client.transport.get(f"/scenario/v2/scenario/{scenario_id}")
         payload = resp.json()
         if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
             payload = payload["result"]
         if not isinstance(payload, dict) or not payload.get("id"):
             return None
-        spec = decode_scenario(payload)
-        await self._populate_last_fired_at([spec])
-        return spec
+        return decode_scenario(payload)
 
     # ------------------------------------------------------------------
     # Write
@@ -76,11 +92,7 @@ class IntentService:
         Returns:
             IntentSpec с заполненным id (из ответа Sber).
         """
-        self._render_phrase_templates(spec)
-        body = self._encode_for_write(spec)
-        # Sber требует POST без id — encoder его и не выставляет (spec.id
-        # игнорируется на encode).
-        body.pop("id", None)
+        body = await self._encode_for_write(spec)
         resp = await self._coord.client.transport.post("/scenario/v2/scenario", json=body)
         payload = resp.json()
         if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
@@ -182,18 +194,8 @@ class IntentService:
         return result
 
     async def update_intent(self, scenario_id: str, spec: IntentSpec) -> IntentSpec:
-        """Обновить существующий сценарий.
-
-        IMPORTANT: spec.raw_extras должен быть actually populated decoder'ом
-        (т.е. UI должен передавать spec полученный из list/get, не
-        сконструированный с нуля). Иначе при update теряются image/meta/
-        home_id и Sber может ответить ошибкой.
-        """
-        self._render_phrase_templates(spec)
-        body = self._encode_for_write(spec)
-        # Sber хочет id внутри body для PUT — encoder его не ставит,
-        # но можем добавить из аргумента.
-        body["id"] = scenario_id
+        """Сохранить изменения с исходным идентификатором сценария."""
+        body = await self._encode_for_write(spec, scenario_id)
         if not spec.enabled:
             return await self._update_disabled(scenario_id, body, spec)
         resp = await self._coord.client.transport.put(
@@ -231,24 +233,34 @@ class IntentService:
             "scenario_id": scenario_id,
             "name": (spec.name or "").strip(),
             "sber_response": result,
-            "note": (
-                "Sber-сценарий запущен. Через ~200 мс прилетит "
-                "scenario_widgets WS push → HA fire'ит sberhome_intent."
-            ),
         }
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
-    @staticmethod
-    def _encode_for_write(spec: IntentSpec) -> dict[str, Any]:
+    async def _encode_for_write(
+        self, draft: IntentSpec, scenario_id: str | None = None
+    ) -> dict[str, Any]:
+        self._render_phrase_templates(draft)
+        spec = deepcopy(draft)
+        source_id = spec.raw_extras.pop("_source_id", None)
+        if source_id is not None:
+            # The panel only receives an ID, never the source account metadata.
+            if not isinstance(source_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", source_id):
+                raise ScenarioEditError("id", "некорректный идентификатор сценария")
+            current = await self._read_intent(source_id)
+            if current is None or current.id != source_id:
+                raise ScenarioEditError("id", "исходный сценарий недоступен")
+            spec.original = current.original
         try:
-            body = encode_scenario(spec)
+            body = (
+                prepare_create(spec) if scenario_id is None else prepare_update(spec, scenario_id)
+            )
         except ScheduleError as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.translation_key
             ) from err
-        if not body["steps"][0]["condition"]["nested_conditions_data"]["conditions"]:
+        if not spec.phrases and not spec.triggers:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="scenario_trigger_required"
             )
@@ -290,35 +302,61 @@ class IntentService:
                 ) from err
             action.data["phrase"] = str(rendered)
 
-    async def _populate_last_fired_at(self, specs: list[IntentSpec]) -> None:
-        """Best-effort fill `last_fired_at` для каждого spec'а из event log.
-
-        Multi-home: проходим по всем HOME-узлам, объединяем events,
-        выбираем для каждого scenario_id максимальный event_time. Если
-        у юзера несколько домов — sber-side у каждого свой event log,
-        нужно слить.
-        """
+    async def _populate_last_fired_at(
+        self, specs: list[IntentSpec], history: IntentHistory | None = None
+    ) -> None:
+        """Share one bounded history request per home between list and journal."""
         homes = self._coord.state_cache.get_homes()
-        if not homes or not specs:
+        if not homes or (not specs and history is None):
             return
-        limit = max(10, len(specs) * 2)
-        latest_per_id: dict[str, str] = {}
+        limit = min(200, max(20, len(specs) * 2))
+        ordered: list[tuple[datetime, dict[str, Any]]] = []
+        seen: set[str] = set()
         for home in homes:
             if not home.id:
                 continue
             try:
                 events = await self._coord.client.scenarios.history(home.id, limit=limit)
             except Exception:
+                if history is not None:
+                    history.unavailable.append(home.id)
                 continue
-            for ev in events:
-                if not (ev.object_id and ev.event_time):
+            for event in events:
+                if (
+                    not event.object_id
+                    or event.object_type not in (None, "SCENARIO")
+                    or (event.home_id and event.home_id != home.id)
+                    or (event.id and event.id in seen)
+                ):
                     continue
-                prev = latest_per_id.get(ev.object_id)
-                if prev is None or ev.event_time > prev:
-                    latest_per_id[ev.object_id] = ev.event_time
+                when = parse_event_time(event.event_time)
+                if when is None or when.tzinfo is None:
+                    continue
+                if event.id:
+                    seen.add(event.id)
+                ordered.append(
+                    (
+                        when,
+                        {
+                            "scenario_id": event.object_id,
+                            "home_id": home.id,
+                            "event_time": event.event_time,
+                            "name": event.name,
+                            "type": event.type,
+                            "trigger_type": extract_trigger_type(event),
+                        },
+                    )
+                )
+        ordered.sort(key=lambda pair: pair[0], reverse=True)
+        latest: dict[tuple[str | None, str], str] = {}
+        for _, row in ordered:
+            for home_id in (row["home_id"], None):
+                latest.setdefault((home_id, row["scenario_id"]), row["event_time"])
+            if history is not None:
+                history.rows.append(row)
         for spec in specs:
-            if spec.id and spec.id in latest_per_id:
-                spec.last_fired_at = latest_per_id[spec.id]
+            if spec.id:
+                spec.last_fired_at = latest.get((spec.home_id, spec.id))
 
 
 def _extract_scenarios_list(payload: Any) -> list[dict[str, Any]]:

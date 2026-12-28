@@ -1,22 +1,16 @@
 #!/usr/bin/env python3
-"""CLI пример: подписаться на real-time DEVICE_STATE через WebSocket.
-
-Печатает каждое входящее изменение состояния. Прерывается Ctrl+C.
-
-Использование:
-
-    python examples/ws_listen.py <companion_token>
-"""
+"""Слушать события устройств до нажатия Ctrl+C."""
 
 from __future__ import annotations
 
 import asyncio
 import sys
+from contextlib import suppress
+from getpass import getpass
 
 import httpx
-
-from aiosber import SocketMessageDto, Topic, TopicRouter, WebSocketClient
-from aiosber.auth import AuthManager, CompanionTokens, InMemoryTokenStore
+from salute_client.home import SocketMessageDto, Topic, TopicRouter, WebSocketClient
+from salute_client.home.auth import AuthManager, CompanionTokens, InMemoryTokenStore
 
 
 async def on_device_state(msg: SocketMessageDto) -> None:
@@ -55,10 +49,5 @@ async def main(token: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print(__doc__)
-        sys.exit(2)
-    try:
-        sys.exit(asyncio.run(main(sys.argv[1])))
-    except KeyboardInterrupt:
-        sys.exit(0)
+    with suppress(KeyboardInterrupt):
+        sys.exit(asyncio.run(main(getpass("Companion token > "))))

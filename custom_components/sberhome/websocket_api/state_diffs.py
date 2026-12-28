@@ -1,7 +1,7 @@
 """State-diff WebSocket endpoints (DevTools #1).
 
 Frontend counterpart to
-:mod:`custom_components.sberhome.state_diff`.  Returns JSON-serializable
+:mod:`custom_components.sberhome.monitoring.state_diff`.  Returns JSON-serializable
 snapshots and fans out live updates through a subscription channel so
 the DevTools tab can render deltas in real time.
 """

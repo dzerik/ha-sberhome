@@ -9,7 +9,7 @@ unhealthy и перечисляет причины кодами, которые 
 
 from __future__ import annotations
 
-from custom_components.sberhome.health import HealthInputs, compute_health
+from custom_components.sberhome.monitoring.health import HealthInputs, compute_health
 
 NOW = 1_000_000.0
 DAY = 86_400

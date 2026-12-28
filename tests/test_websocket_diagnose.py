@@ -9,12 +9,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
-from custom_components.sberhome.aiosber.dto.values import (
+from salute_client.home.dto.device import DeviceDto
+from salute_client.home.dto.values import (
     AttributeValueDto,
     AttributeValueType,
 )
+
 from custom_components.sberhome.websocket_api.diagnose import ws_diagnose_device
 
 

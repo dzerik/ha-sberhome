@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.sberhome import _async_entry_updated
-from custom_components.sberhome.command_tracker import CommandTracker
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.coordinator import SberHomeCoordinator
-from custom_components.sberhome.schema_validator import ValidationCollector
-from custom_components.sberhome.state_diff import DiffCollector
-from custom_components.sberhome.ws_devtools import WsDevToolsRecorder
+from custom_components.sberhome.monitoring.schema_validator import ValidationCollector
+from custom_components.sberhome.monitoring.state_diff import DiffCollector
+from custom_components.sberhome.monitoring.ws_devtools import WsDevToolsRecorder
+from custom_components.sberhome.runtime.command_tracker import CommandTracker
 
 
 def _coordinator() -> SberHomeCoordinator:

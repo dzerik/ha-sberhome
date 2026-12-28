@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.exceptions import ServiceValidationError
+from salute_client.home.dto.scenario import ScenarioEventDto
+from salute_client.home.dto.union import UnionDto
+from salute_scenarios.spec import IntentAction, IntentSpec
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioEventDto
-from custom_components.sberhome.aiosber.dto.union import UnionDto
 from custom_components.sberhome.intents.service import IntentService
-from custom_components.sberhome.intents.spec import IntentAction, IntentSpec
 
 
 def _build_service(
@@ -352,6 +352,13 @@ async def test_disabled_create_cleanup_if_deactivation_fails():
             IntentSpec(name="Отключённый", phrases=["проверка"], enabled=False)
         )
     coord.client.transport.delete.assert_awaited_once_with("/scenario/v2/scenario/sc-1")
+
+
+async def test_missing_home_id_skips_unaddressed_history():
+    service, coord = _build_service(list_response=[SAMPLE_SCENARIO])
+    coord.state_cache.get_homes.return_value = [UnionDto()]
+    assert (await service.list_intents())[0].last_fired_at is None
+    coord.client.scenarios.history.assert_not_awaited()
 
 
 @pytest.mark.parametrize("failure", ["patch", "put", "restore", "changed", "saved", "unknown"])

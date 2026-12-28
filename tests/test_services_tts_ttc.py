@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.exceptions import ServiceValidationError
 
-from custom_components.sberhome import _async_register_services
+from custom_components.sberhome.runtime.services import async_register_services
 
 
 def _make_hass(coord: MagicMock) -> MagicMock:
@@ -27,7 +27,7 @@ def _make_hass(coord: MagicMock) -> MagicMock:
 
 def _handlers(hass: MagicMock) -> dict[str, object]:
     """Регистрирует сервисы и возвращает {name: handler} из mock-вызовов."""
-    _async_register_services(hass)
+    async_register_services(hass)
     out: dict[str, object] = {}
     for call in hass.services.async_register.call_args_list:
         # async_register(DOMAIN, name, handler, schema=..., supports_response=...)

@@ -12,7 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 @pytest.fixture
 def audio_setup(hass):
-    from custom_components.sberhome.audio import SpeakerAudioManager
+    from custom_components.sberhome.audio.manager import SpeakerAudioManager
 
     entry = MockConfigEntry(domain="sberhome", data={"audio_source_id": "sberhome-audio_test"})
     entry.add_to_hass(hass)
@@ -76,7 +76,7 @@ def audio_setup(hass):
 
 
 async def test_virtual_parent_is_never_an_audio_endpoint(audio_setup):
-    from custom_components.sberhome.audio import AudioError
+    from custom_components.sberhome.audio.manager import AudioError
     from tests.stereo_fixtures import snapshot
 
     manager, _, backend, sessions, _ = audio_setup
@@ -128,7 +128,7 @@ async def test_replace_and_disable_close_every_source(audio_setup):
 
 
 async def test_unsafe_source_does_not_replace_active_audio(audio_setup):
-    from custom_components.sberhome.audio import AudioError
+    from custom_components.sberhome.audio.manager import AudioError
 
     manager, _, _, _, codecs = audio_setup
     await manager.async_refresh_devices()
@@ -143,7 +143,7 @@ async def test_unsafe_source_does_not_replace_active_audio(audio_setup):
 
 
 async def test_missing_auth_does_not_mutate_configuration(hass):
-    from custom_components.sberhome.audio import AudioError, SpeakerAudioManager
+    from custom_components.sberhome.audio.manager import AudioError, SpeakerAudioManager
 
     entry = MockConfigEntry(domain="sberhome", data={"audio_source_id": "sberhome-audio_test"})
     entry.add_to_hass(hass)
@@ -160,7 +160,7 @@ async def test_missing_auth_does_not_mutate_configuration(hass):
 
 
 async def test_stop_during_preparation_prevents_late_start(audio_setup):
-    from custom_components.sberhome.audio import AudioError
+    from custom_components.sberhome.audio.manager import AudioError
 
     manager, _, _, _, codecs = audio_setup
     await manager.async_refresh_devices()

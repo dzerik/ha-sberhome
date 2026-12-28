@@ -1,4 +1,4 @@
-"""Tests for the SberHome sensor platform — sbermap-driven (PR #3)."""
+"""Tests for the SberHome sensor platform."""
 
 from __future__ import annotations
 

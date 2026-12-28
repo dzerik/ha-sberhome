@@ -33,7 +33,7 @@ def manager():
 
 
 async def test_player_accepts_standard_tts_announce(hass):
-    from custom_components.sberhome.audio_entities import SberAudioPlayer
+    from custom_components.sberhome.audio.entities import SberAudioPlayer
 
     owner = manager()
     player = SberAudioPlayer(owner, "SN1")
@@ -41,15 +41,15 @@ async def test_player_accepts_standard_tts_announce(hass):
     player.entity_id = "media_player.boom_audio"
     with (
         patch(
-            "custom_components.sberhome.audio_entities.media_source.is_media_source_id",
+            "custom_components.sberhome.audio.entities.media_source.is_media_source_id",
             return_value=True,
         ),
         patch(
-            "custom_components.sberhome.audio_entities.media_source.async_resolve_media",
+            "custom_components.sberhome.audio.entities.media_source.async_resolve_media",
             AsyncMock(return_value=SimpleNamespace(url="https://ha.test/tts.mp3")),
         ),
         patch(
-            "custom_components.sberhome.audio_entities.async_process_play_media_url",
+            "custom_components.sberhome.audio.entities.async_process_play_media_url",
             return_value="https://ha.test/tts.mp3",
         ),
     ):
@@ -64,8 +64,8 @@ async def test_player_accepts_standard_tts_announce(hass):
 
 
 async def test_player_rejects_queue_and_maps_safe_error(hass):
-    from custom_components.sberhome.audio import AudioError
-    from custom_components.sberhome.audio_entities import SberAudioPlayer
+    from custom_components.sberhome.audio.entities import SberAudioPlayer
+    from custom_components.sberhome.audio.manager import AudioError
 
     owner = manager()
     player = SberAudioPlayer(owner, "SN1")
@@ -79,7 +79,7 @@ async def test_player_rejects_queue_and_maps_safe_error(hass):
 
 
 async def test_config_entities_use_same_owner_and_stable_device():
-    from custom_components.sberhome.audio_entities import (
+    from custom_components.sberhome.audio.entities import (
         SberAudioEnabled,
         SberAudioStatus,
         SberAudioTest,

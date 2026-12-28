@@ -22,9 +22,17 @@ from .conftest import Panel
 _SPEC = {"name": "Сценарий", "phrases": ["привет"], "actions": []}
 
 FIELDS: dict[str, dict[str, Any]] = {
+    "staros/restore_equalizer": {
+        "serial": "speaker",
+        "group": "equalizer",
+        "frequencies": [300],
+        "levels": [1],
+        "expected": [0],
+    },
     "audio/configure": {"serial": "speaker", "enabled": True},
     "audio/test": {"serial": "speaker"},
     "device_write_schema": {"device_id": "d"},
+    "device_image": {"device_id": "d", "field": "photo"},
     "device_detail": {"device_id": "d"},
     "refetch_device": {"device_id": "d"},
     "diagnose_device": {"device_id": "d"},
@@ -37,7 +45,11 @@ FIELDS: dict[str, dict[str, Any]] = {
     "intents/create": {"spec": _SPEC},
     "intents/update": {"intent_id": "i", "spec": _SPEC},
     "intents/delete": {"intent_id": "i"},
-    "intents/test": {"intent_id": "i"},
+    "intents/test": {"intent_id": "i", "confirmed": True},
+    "intents/control": {"intent_id": "i", "home_id": None, "operation": "run", "confirmed": True},
+    "intents/preview": {
+        "spec": {"id": "i", "name": "Утро", "home_id": None, "phrases": [], "triggers": []},
+    },
     "update_settings": {"settings": {}},
     "import_config": {"config": {}},
     "inject_ws_message": {"payload": {}},
@@ -52,6 +64,7 @@ FIELDS: dict[str, dict[str, Any]] = {
 """Обязательные поля команд; остальные команды полей не требуют."""
 
 EMPTY_RESULTS: dict[str, dict[str, Any]] = {
+    "capabilities": {"version": 1, "ready": False, "features": []},
     "listeners/list": {"listeners": []},
     "tts_surrogate/status": {"homes": []},
     "ttc_surrogate/status": {"homes": []},

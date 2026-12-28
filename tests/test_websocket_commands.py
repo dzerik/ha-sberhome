@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from custom_components.sberhome.command_tracker import CommandTracker
+from custom_components.sberhome.runtime.command_tracker import CommandTracker
 from custom_components.sberhome.websocket_api.commands import (
     ws_clear_commands,
     ws_commands,

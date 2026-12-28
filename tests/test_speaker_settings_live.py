@@ -15,6 +15,7 @@ from custom_components.sberhome.const import (
     DOMAIN,
     SPEAKER_MERGE_DOMAIN,
 )
+from tests.registry_helpers import sole_device
 
 from .fake_cloud import FakeSberCloud, device
 
@@ -90,6 +91,6 @@ async def test_speaker_settings_become_entities_on_the_speaker_device(
     assert _entity_state(hass, "select", "staros_SN-boom_theme") == STATE_UNKNOWN
 
     # Колонка — одна карточка с sboom_ha: общий идентификатор по серийнику.
-    speaker = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "SN-boom")})
+    speaker = sole_device(dr.async_get(hass), (DOMAIN, "SN-boom"))
     assert speaker is not None
     assert (SPEAKER_MERGE_DOMAIN, "SN-boom") in speaker.identifiers

@@ -9,13 +9,13 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 
-from ..action_errors import async_error_message
-from ..audio import AudioError
+from ..audio.manager import AudioError
 from ..const import DOMAIN
+from ..runtime.action_errors import async_error_message
 from ._common import get_coordinator
 
 if TYPE_CHECKING:
-    from ..audio import SpeakerAudioManager
+    from ..audio.manager import SpeakerAudioManager
 
 
 def _get_manager(

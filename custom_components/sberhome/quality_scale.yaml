@@ -53,7 +53,7 @@ rules:
     status: done
     comment: Зависимости из manifest.json (httpx, websockets) — открытые пакеты
       на PyPI с публичными репозиториями и тегами релизов. Клиент API Сбера
-      (aiosber) встроен в пакет интеграции и отдельно не публикуется.
+      (salute-client) встроен в пакет интеграции и отдельно не публикуется.
   docs-actions:
     status: done
     comment: USAGE.md, «Сервисы HA» (refresh, reload_intents, send_raw_command) и
@@ -230,7 +230,7 @@ rules:
       light.py («LED indicator»), switch.py и binary_sensor.py («At home»),
       notify.py («Sber TTS», «Sber TTC»), switch_groups.py («Sber group»); у
       настроек колонок — русские суффиксы в
-      sbermap/transform/staros_settings.py.
+      salute_mapper/staros.py.
   exception-translations:
     status: todo
     comment: HomeAssistantError и ServiceValidationError в действиях и
@@ -243,7 +243,7 @@ rules:
     status: todo
     comment: icons.json нет. Иконки заданы в коде через _attr_icon (button.py,
       event.py, sensor.py, light.py, update.py, switch.py, binary_sensor.py) и
-      через icon в sbermap/transform/feature_specs.py.
+      через icon в salute_mapper/gateway_registry.py.
   reconfiguration-flow:
     status: todo
     comment: async_step_reconfigure нет — сменить способ входа (Сбер ID или SMS)
@@ -263,7 +263,7 @@ rules:
   # ---------------------------------------------------------------------------
   async-dependency:
     status: done
-    comment: httpx и websockets асинхронные, встроенный клиент aiosber написан на
+    comment: httpx и websockets асинхронные, встроенный клиент salute-client написан на
       asyncio.
   inject-websession:
     status: todo

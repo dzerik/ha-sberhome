@@ -1,4 +1,4 @@
-"""Support for SberHome HVAC — sbermap-driven (PR #5 + bidirectional PR #9)."""
+"""Support for SberHome HVAC."""
 
 from __future__ import annotations
 
@@ -12,21 +12,15 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from salute_mapper.gateway_climate import ClimateConfig, climate_config_for
+from salute_mapper.gateway_entities import resolve_device_category
 
+from .adapters.commands import commands
+from .adapters.platforms import climate_state_from_dto
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
-from .sbermap import (
-    ClimateConfig,
-    build_climate_on_off_command,
-    build_climate_set_fan_mode_command,
-    build_climate_set_hvac_mode_command,
-    build_climate_set_temperature_command,
-    climate_config_for,
-    climate_state_from_dto,
-    map_hvac_mode,
-    resolve_device_category,
-)
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -47,7 +41,7 @@ async def async_setup_entry(
         category = resolve_device_category(dto)
         if category is None:
             continue
-        config = climate_config_for(category)
+        config = climate_config_for(category, dto)
         if config is None:
             continue
         entities.append(SberClimateEntity(coordinator, device_id, config))
@@ -55,9 +49,9 @@ async def async_setup_entry(
 
 
 class SberClimateEntity(SberBaseEntity, ClimateEntity):
-    """Universal HVAC entity — read через sbermap.climate_state_from_dto."""
+    """Universal HVAC entity — read через climate_state_from_dto."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _enable_turn_on_off_backwards_compatibility = False
 
     def __init__(
@@ -68,28 +62,23 @@ class SberClimateEntity(SberBaseEntity, ClimateEntity):
     ) -> None:
         super().__init__(coordinator, device_id)
         self._config = config
-        self._attr_min_temp = config.min_temp
-        self._attr_max_temp = config.max_temp
-        self._attr_target_temperature_step = config.step
+        profile = config.profile()
+        low, high, step = profile.limits["target_temperature"]
+        self._attr_min_temp = low
+        self._attr_max_temp = high
+        self._attr_target_temperature_step = step
+        choices = profile.choices
+        self._attr_hvac_modes = [HVACMode(mode) for mode in choices["hvac_mode"]]
 
         features = (
             ClimateEntityFeature.TARGET_TEMPERATURE
             | ClimateEntityFeature.TURN_ON
             | ClimateEntityFeature.TURN_OFF
         )
-        if config.has_fan and config.fan_modes:
+        if "fan_mode" in choices:
             features |= ClimateEntityFeature.FAN_MODE
-            self._attr_fan_modes = list(config.fan_modes)
+            self._attr_fan_modes = list(choices["fan_mode"])
         self._attr_supported_features = features
-
-        modes: list[HVACMode] = [HVACMode.OFF]
-        for sber in config.hvac_modes:
-            ha = map_hvac_mode(sber, is_on=True)
-            if ha not in modes:
-                modes.append(ha)
-        if len(modes) == 1:
-            modes.append(HVACMode.HEAT)
-        self._attr_hvac_modes = modes
 
     def _state(self):
         dto = self._device_dto
@@ -103,58 +92,46 @@ class SberClimateEntity(SberBaseEntity, ClimateEntity):
         return s.hvac_mode if s else HVACMode.OFF
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         s = self._state()
         return s.target_temperature if s else None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         s = self._state()
         return s.current_temperature if s else None
+
+    if not hasattr(ClimateEntity, "native_target_temperature"):
+        # Older Core versions read these names directly.
+        _attr_temperature_unit = _attr_native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def fan_mode(self) -> str | None:
         s = self._state()
         return s.fan_mode if s else None
 
+    async def _send_climate_command(self, key: str, value: object) -> None:
+        try:
+            attrs = commands.climate_command(config=self._config, key=key, value=value)
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        await self._async_send_attrs(attrs)
+
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        await self._async_send_attrs(
-            build_climate_set_hvac_mode_command(
-                device_id=self._device_id,
-                hvac_mode=hvac_mode,
-                config=self._config,
-            )
-        )
+        await self._send_climate_command("hvac_mode", hvac_mode)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        temp = kwargs.get(ATTR_TEMPERATURE)
-        if temp is None:
-            return
-        await self._async_send_attrs(
-            build_climate_set_temperature_command(
-                device_id=self._device_id,
-                temperature=temp,
-                config=self._config,
-            )
-        )
+        if (temp := kwargs.get(ATTR_TEMPERATURE)) is not None:
+            await self._send_climate_command("target_temperature", temp)
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
-        if not self._config.has_fan:
-            return
-        await self._async_send_attrs(
-            build_climate_set_fan_mode_command(
-                device_id=self._device_id,
-                fan_mode=fan_mode,
-                config=self._config,
-            )
-        )
+        if self._attr_supported_features & ClimateEntityFeature.FAN_MODE:
+            await self._send_climate_command("fan_mode", fan_mode)
 
     async def async_turn_on(self) -> None:
-        await self._async_send_attrs(
-            build_climate_on_off_command(device_id=self._device_id, is_on=True)
-        )
+        await self._send_climate_command("on_off", True)
 
     async def async_turn_off(self) -> None:
-        await self._async_send_attrs(
-            build_climate_on_off_command(device_id=self._device_id, is_on=False)
-        )
+        await self._send_climate_command("on_off", False)

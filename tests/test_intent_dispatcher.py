@@ -12,10 +12,10 @@ from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from salute_client.home.dto.scenario import ScenarioEventDto
+from salute_client.home.dto.union import UnionDto
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioEventDto
-from custom_components.sberhome.aiosber.dto.union import UnionDto
-from custom_components.sberhome.intent_dispatcher import (
+from custom_components.sberhome.intents.dispatcher import (
     EVENT_SBERHOME_INTENT,
     INTENT_FETCH_LIMIT,
     IntentDispatcher,
@@ -373,7 +373,7 @@ class TestDispatchSourceDiagnostics:
 class TestPoller:
     @pytest.mark.asyncio
     async def test_poller_triggers_dispatch(self):
-        from custom_components.sberhome import intent_dispatcher as mod
+        from custom_components.sberhome.intents import dispatcher as mod
 
         disp, env = _dispatcher()
         original = mod.INTENT_POLLER_INTERVAL_SEC
@@ -390,7 +390,7 @@ class TestPoller:
 
     @pytest.mark.asyncio
     async def test_poller_backs_off_while_push_is_healthy(self):
-        from custom_components.sberhome import intent_dispatcher as mod
+        from custom_components.sberhome.intents import dispatcher as mod
 
         disp, env = _dispatcher()
         disp.request_dispatch = MagicMock()

@@ -1,4 +1,4 @@
-"""Tests for SberHome climate platform — sbermap-driven (PR #5 + bidirectional PR #9).
+"""Tests for SberHome climate platform.
 
 Проверяем:
 - создание entities из coordinator.devices через climate_config_for;
@@ -14,11 +14,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.components.climate import ClimateEntityFeature, HVACMode
+from homeassistant.exceptions import HomeAssistantError
+from salute_client.home.dto import AttributeValueDto
+from salute_client.home.service.state_cache import StateCache
+from salute_mapper.gateway_climate import climate_config_for
 
-from custom_components.sberhome.aiosber.dto import AttributeValueDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
 from custom_components.sberhome.climate import SberClimateEntity, async_setup_entry
-from custom_components.sberhome.sbermap import climate_config_for
 
 from .conftest import build_coordinator_caches
 
@@ -126,7 +127,7 @@ def _make_coordinator(raw_devices: dict) -> MagicMock:
 
 def _climate_entity(coord: MagicMock, device_id: str) -> SberClimateEntity:
     """Построить SberClimateEntity для устройства с конфигом его категории."""
-    from custom_components.sberhome.sbermap import resolve_device_category
+    from salute_mapper.gateway_entities import resolve_device_category
 
     category = resolve_device_category(coord.devices[device_id])
     config = climate_config_for(category)
@@ -135,6 +136,63 @@ def _climate_entity(coord: MagicMock, device_id: str) -> SberClimateEntity:
 
 
 class TestAsyncSetupEntry:
+    async def test_declared_integer_setpoint_wins_over_stale_fractional_state(self):
+        ac = {
+            **MOCK_AC,
+            "attributes": [{"key": "hvac_temp_set", "type": "INTEGER"}],
+            "reported_state": [
+                *MOCK_AC["reported_state"],
+                {"key": "hvac_temp_set_float", "type": "FLOAT", "float_value": 21.75},
+            ],
+        }
+        coord = _make_coordinator({"ac_1": ac})
+        captured = []
+        await async_setup_entry(MagicMock(), MagicMock(runtime_data=coord), captured.extend)
+        (entity,) = captured
+        assert entity.native_target_temperature == 24
+        assert entity.target_temperature_step == 1
+        await entity.async_set_temperature(temperature=25)
+        coord.async_send_device_state.assert_awaited_once_with(
+            "ac_1", [AttributeValueDto.of_int("hvac_temp_set", 25)]
+        )
+
+    @pytest.mark.parametrize(("step", "value"), [(None, 31.7), (0.25, 21.75), (0.5, 23.0)])
+    async def test_float_setpoint_uses_gateway_limits_and_preserves_wire_type(self, step, value):
+        key = "hvac_temp_set_float"
+        bounds = {"min": 16, "max": 32}
+        if step is not None:
+            bounds["step"] = step
+        ac = {
+            **MOCK_AC,
+            "attributes": [{"key": key, "type": "FLOAT", "float_values": {"range": bounds}}],
+            "reported_state": [
+                *MOCK_AC["reported_state"],
+                {"key": key, "type": "FLOAT", "float_value": 25.5, "integer_value": 0},
+            ],
+            "desired_state": [{"key": key, "type": "FLOAT", "float_value": 16}],
+        }
+        coord = _make_coordinator({"ac_1": ac})
+        entry = MagicMock(runtime_data=coord)
+        captured = []
+        await async_setup_entry(MagicMock(), entry, captured.extend)
+        (entity,) = captured
+        assert (entity.min_temp, entity.max_temp, entity.target_temperature_step) == (
+            16,
+            32,
+            step or 0.1,
+        )
+        assert entity.native_target_temperature == 25.5
+        assert entity.native_current_temperature == 22.5
+
+        for invalid in (15, 32.5, 21.03, True, float("nan")):
+            with pytest.raises(HomeAssistantError):
+                await entity.async_set_temperature(temperature=invalid)
+        coord.async_send_device_state.assert_not_awaited()
+        await entity.async_set_temperature(temperature=value)
+        coord.async_send_device_state.assert_awaited_once_with(
+            "ac_1", [AttributeValueDto.of_float(key, value)]
+        )
+
     async def test_creates_entities_only_for_climate_categories(self):
         """AC + радиатор → 2 climate entities, hvac_fan и unknown пропускаются."""
         coord = _make_coordinator(
@@ -195,10 +253,10 @@ class TestAcEntity:
         assert entity.hvac_mode is HVACMode.COOL
 
     def test_target_temperature(self, entity):
-        assert entity.target_temperature == 24.0
+        assert entity.native_target_temperature == 24.0
 
     def test_current_temperature(self, entity):
-        assert entity.current_temperature == 22.5
+        assert entity.native_current_temperature == 22.5
 
     def test_fan_mode(self, entity):
         assert entity.fan_mode == "auto"
@@ -227,6 +285,7 @@ class TestRadiatorEntity:
     def test_hvac_modes_fallback_to_heat(self, entity):
         """Категория без hvac_modes получает [OFF, HEAT] как fallback."""
         assert entity._attr_hvac_modes == [HVACMode.OFF, HVACMode.HEAT]
+        assert entity.hvac_mode is HVACMode.HEAT
 
     def test_temperature_limits(self, entity):
         assert entity._attr_min_temp == 25
@@ -248,8 +307,8 @@ class TestMissingDevice:
         assert entity.hvac_mode is HVACMode.OFF
 
     def test_temperatures_are_none(self, entity):
-        assert entity.target_temperature is None
-        assert entity.current_temperature is None
+        assert entity.native_target_temperature is None
+        assert entity.native_current_temperature is None
 
     def test_fan_mode_is_none(self, entity):
         assert entity.fan_mode is None
@@ -309,6 +368,17 @@ class TestCommands:
             "ac_1", [AttributeValueDto.of_bool("on_off", False)]
         )
 
+    @pytest.mark.parametrize("temperature", [15, 21.5, 31, True])
+    async def test_invalid_temperature_is_not_sent(self, coord, entity, temperature):
+        with pytest.raises(HomeAssistantError):
+            await entity.async_set_temperature(temperature=temperature)
+        coord.async_send_device_state.assert_not_awaited()
+
+    async def test_invalid_fan_mode_is_not_sent(self, coord, entity):
+        with pytest.raises(HomeAssistantError):
+            await entity.async_set_fan_mode("unknown")
+        coord.async_send_device_state.assert_not_awaited()
+
 
 class TestRadiatorCommands:
     @pytest.fixture
@@ -329,4 +399,11 @@ class TestRadiatorCommands:
     async def test_set_fan_mode_ignored_without_fan(self, coord, entity):
         """Радиатор без fan — async_set_fan_mode является no-op."""
         await entity.async_set_fan_mode("high")
+        coord.async_send_device_state.assert_not_awaited()
+
+    async def test_invalid_radiator_commands_do_not_turn_it_on(self, coord, entity):
+        with pytest.raises(HomeAssistantError):
+            await entity.async_set_hvac_mode(HVACMode.COOL)
+        with pytest.raises(HomeAssistantError):
+            await entity.async_set_temperature(temperature=26)
         coord.async_send_device_state.assert_not_awaited()

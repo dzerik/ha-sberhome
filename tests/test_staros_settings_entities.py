@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.const import STATE_OFF, STATE_ON, EntityCategory, Platform
 
+from custom_components.sberhome.adapters.staros import StarosSettingEntity
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.number import SberStarosSettingNumber
-from custom_components.sberhome.sbermap import StarosSettingEntity
 from custom_components.sberhome.select import SberStarosSettingSelect
 from custom_components.sberhome.switch import SberStarosSettingSwitch
 
@@ -52,12 +52,13 @@ def test_switch_reads_state_and_meta():
 
 @pytest.mark.asyncio
 async def test_pair_settings_follow_confirmed_device_and_late_speakers():
-    from custom_components.sberhome.aiosber.dto.settings import SettingScreenDto
-    from custom_components.sberhome.number import async_setup_entry
-    from custom_components.sberhome.sbermap import (
+    from salute_client.home.dto.settings import SettingScreenDto
+
+    from custom_components.sberhome.adapters.staros import (
         build_synthetic_equalizer,
         map_settings_screen_to_entities,
     )
+    from custom_components.sberhome.number import async_setup_entry
 
     entry = MagicMock()
     coord = entry.runtime_data
@@ -234,3 +235,39 @@ async def test_number_set_value():
     ent = SberStarosSettingNumber(coord, spec)
     await ent.async_set_native_value(7)
     coord.async_set_staros_setting.assert_awaited_with("SN1", "sberboom", "vol", "SLIDER", 7)
+
+
+@pytest.mark.asyncio
+async def test_equalizer_entity_rejects_replaced_pair_and_translates_invalid_writes():
+    from dataclasses import replace
+
+    from homeassistant.exceptions import ServiceValidationError
+
+    from custom_components.sberhome.adapters.staros import build_synthetic_equalizer
+
+    spec = replace(build_synthetic_equalizer("sberboom", "PAIR")[2], product="stereopair")
+    coord = _coord(spec)
+    coord.entities = {"P": []}
+    coord.devices = {"P": MagicMock(serial_number="PAIR")}
+    coord.stereo_bindings = {"P": "before"}
+    ent = SberStarosSettingNumber(coord, spec)
+    coord.stereo_bindings = {"P": "after"}
+    with pytest.raises(ServiceValidationError) as err:
+        await ent.async_set_native_value(1)
+    assert err.value.translation_key == "equalizer_changed"
+    coord.async_set_staros_setting.assert_not_called()
+    coord.stereo_bindings = {"P": "before"}
+    coord.async_set_staros_setting.side_effect = ValueError("Invalid equalizer level")
+    with pytest.raises(ServiceValidationError) as err:
+        await ent.async_set_native_value(0.1)
+    assert err.value.translation_key == "equalizer_changed"
+    coord.async_set_staros_setting.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_other_staros_validation_errors_are_not_labeled_equalizer():
+    spec = _switch_spec()
+    coord = _coord(spec)
+    coord.async_set_staros_setting.side_effect = ValueError("other setting")
+    with pytest.raises(ValueError, match="other setting"):
+        await SberStarosSettingSwitch(coord, spec).async_turn_off()

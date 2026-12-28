@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 
-from custom_components.sberhome.audio import AudioError
+from custom_components.sberhome.audio.manager import AudioError
 
 
 def home(*controllers):
@@ -27,14 +27,14 @@ def home(*controllers):
 
 
 async def test_no_local_integration_needs_no_transport_changes():
-    from custom_components.sberhome.voice_coexistence import async_voice_transport_lease
+    from custom_components.sberhome.audio.voice_coexistence import async_voice_transport_lease
 
     async with async_voice_transport_lease(home(), "192.168.1.61", "serial"):
         pass
 
 
 async def test_older_matching_controller_is_rejected_before_borrowing():
-    from custom_components.sberhome.voice_coexistence import async_validate_voice_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_validate_voice_transport
 
     controller = SimpleNamespace(client=SimpleNamespace(host="192.168.1.61"))
     with pytest.raises(AudioError, match="voice_update_required"):
@@ -46,7 +46,7 @@ async def test_older_matching_controller_is_rejected_before_borrowing():
 
 
 async def test_lease_is_joined_and_restored_when_voice_is_cancelled():
-    from custom_components.sberhome.voice_coexistence import async_voice_transport_lease
+    from custom_components.sberhome.audio.voice_coexistence import async_voice_transport_lease
 
     events = []
     entered = asyncio.Event()
@@ -82,7 +82,7 @@ async def test_lease_is_joined_and_restored_when_voice_is_cancelled():
 async def test_hostname_controller_resolves_to_the_same_speaker():
     from unittest.mock import AsyncMock, patch
 
-    from custom_components.sberhome.voice_coexistence import async_validate_voice_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_validate_voice_transport
 
     controller = SimpleNamespace(client=SimpleNamespace(host="speaker.local"))
     hass = home(controller)
@@ -99,7 +99,7 @@ async def test_hostname_controller_resolves_to_the_same_speaker():
     "state", [ConfigEntryState.SETUP_IN_PROGRESS, ConfigEntryState.UNLOAD_IN_PROGRESS]
 )
 async def test_matching_transitional_entry_is_busy_before_runtime_assignment(state):
-    from custom_components.sberhome.voice_coexistence import async_validate_voice_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_validate_voice_transport
 
     hass = home(SimpleNamespace())
     entry = hass.config_entries.async_entries.return_value[0]
@@ -113,7 +113,7 @@ async def test_matching_transitional_entry_is_busy_before_runtime_assignment(sta
 async def test_unrelated_known_identity_does_not_need_hostname_resolution():
     from unittest.mock import AsyncMock, patch
 
-    from custom_components.sberhome.voice_coexistence import async_validate_voice_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_validate_voice_transport
 
     controller = SimpleNamespace(client=SimpleNamespace(host="unavailable.local"))
     hass = home(controller)
@@ -127,7 +127,7 @@ async def test_unrelated_known_identity_does_not_need_hostname_resolution():
 async def test_unknown_identity_with_failed_dns_is_safely_busy():
     from unittest.mock import AsyncMock, patch
 
-    from custom_components.sberhome.voice_coexistence import async_validate_voice_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_validate_voice_transport
 
     controller = SimpleNamespace(client=SimpleNamespace(host="unavailable.local"))
     hass = home(controller)
@@ -142,7 +142,7 @@ async def test_unknown_identity_with_failed_dns_is_safely_busy():
 
 
 async def test_inactive_entry_does_not_borrow_its_socket():
-    from custom_components.sberhome.voice_coexistence import async_voice_transport_lease
+    from custom_components.sberhome.audio.voice_coexistence import async_voice_transport_lease
 
     hass = home(SimpleNamespace(client=SimpleNamespace(host="192.168.1.61")))
     hass.config_entries.async_entries.return_value[0].state = ConfigEntryState.NOT_LOADED
@@ -152,7 +152,7 @@ async def test_inactive_entry_does_not_borrow_its_socket():
 
 @pytest.mark.parametrize("voice", [False, True])
 async def test_shared_socket_is_preferred_and_logical_close_keeps_parent(voice):
-    from custom_components.sberhome.voice_coexistence import async_speech_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_speech_transport
 
     events = []
     channel = object()
@@ -181,7 +181,7 @@ async def test_shared_socket_is_preferred_and_logical_close_keeps_parent(voice):
 
 
 async def test_direct_without_sboom_and_legacy_voice_lease():
-    from custom_components.sberhome.voice_coexistence import async_speech_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_speech_transport
 
     events = []
 
@@ -208,7 +208,7 @@ async def test_direct_without_sboom_and_legacy_voice_lease():
 
 
 async def test_shared_acquisition_failure_never_falls_back_to_direct():
-    from custom_components.sberhome.voice_coexistence import async_speech_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_speech_transport
 
     @asynccontextmanager
     async def shared():
@@ -222,7 +222,7 @@ async def test_shared_acquisition_failure_never_falls_back_to_direct():
 
 
 async def test_multiple_matching_controllers_are_busy():
-    from custom_components.sberhome.voice_coexistence import async_speech_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_speech_transport
 
     controller = SimpleNamespace(async_cast_channel=lambda: None)
     with pytest.raises(AudioError, match="voice_transport_busy"):
@@ -231,7 +231,7 @@ async def test_multiple_matching_controllers_are_busy():
 
 
 async def test_native_tts_keeps_direct_compatibility_with_pre_lease_sboom():
-    from custom_components.sberhome.voice_coexistence import async_speech_transport
+    from custom_components.sberhome.audio.voice_coexistence import async_speech_transport
 
     controller = SimpleNamespace(client=SimpleNamespace(host="192.168.1.61"))
     async with async_speech_transport(home(controller), "192.168.1.61", "serial") as factory:

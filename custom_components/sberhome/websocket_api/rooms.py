@@ -224,7 +224,7 @@ def ws_get_groups(
     Панель рисует секцию «Группы»: bulk-переключатель на каждую группу
     (управляет через штатный `switch.…` по `entity_id`).
     """
-    from ..aiosber.dto.union import UnionType
+    from salute_client.home.dto.union import UnionType
 
     coord = get_coordinator(hass)
     if coord is None:

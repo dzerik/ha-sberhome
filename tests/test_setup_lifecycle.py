@@ -22,13 +22,15 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.home.auth import AuthManager
+from salute_client.home.const import AUTH_METHOD_CSAFRONT
+from salute_client.home.transport import HttpTransport
 
-from custom_components.sberhome.aiosber.auth import AuthManager
-from custom_components.sberhome.aiosber.const import AUTH_METHOD_CSAFRONT
-from custom_components.sberhome.aiosber.transport import HttpTransport
-from custom_components.sberhome.api import SberAPI
 from custom_components.sberhome.const import CONF_AUTH_METHOD, CONF_TOKEN, DOMAIN
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
+
+from .fake_cloud import FakeSberCloud
 
 _TOKEN = {"access_token": "at", "refresh_token": "rt", "expires_in": 3600, "obtained_at": 0}
 
@@ -47,20 +49,19 @@ def _custom_integrations(enable_custom_integrations: None, monkeypatch: pytest.M
 
 
 @pytest.fixture
-def clients() -> Iterator[list[httpx.AsyncClient]]:
+def clients(fake_cloud: FakeSberCloud) -> Iterator[list[httpx.AsyncClient]]:
     """Все httpx-клиенты, созданные настройкой записи; сеть не используется."""
     created: list[httpx.AsyncClient] = []
 
     def _factory(*_args: Any, **_kwargs: Any) -> httpx.AsyncClient:
-        client = httpx.AsyncClient()
+        # SberCast may refresh a token during setup even with an empty selection.
+        client = httpx.AsyncClient(transport=httpx.MockTransport(fake_cloud))
         created.append(client)
         return client
 
     with (
         patch("custom_components.sberhome.httpx", SimpleNamespace(AsyncClient=_factory)),
         patch("custom_components.sberhome.async_init_ssl", AsyncMock(return_value=None)),
-        # Панели нужен HTTP-сервер HA — к утечкам ресурсов записи она не относится.
-        patch("custom_components.sberhome._async_register_panel", AsyncMock()),
     ):
         yield created
 

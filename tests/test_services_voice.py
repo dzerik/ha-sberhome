@@ -32,7 +32,7 @@ async def test_voice_action_routes_all_arguments_to_voice_service():
 
 @pytest.mark.parametrize("devices", [None, []])
 def test_voice_action_schema_never_defaults_to_broadcast(devices):
-    from custom_components.sberhome import VOICE_SEND_SCHEMA
+    from custom_components.sberhome.runtime.services import VOICE_SEND_SCHEMA
 
     data = {"message": "time?"}
     if devices is not None:

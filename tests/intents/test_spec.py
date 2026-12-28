@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from custom_components.sberhome.intents.spec import (
+from salute_scenarios.spec import (
     FieldSpec,
     IntentAction,
     IntentSpec,

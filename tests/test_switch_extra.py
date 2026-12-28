@@ -1,8 +1,8 @@
-"""Tests for SberHome extra switches — sbermap-driven (PR #4 + PR #9).
+"""Tests for SberHome extra switches.
 
 Extra-переключатели поверх primary on_off: child_lock (чайник/розетка/пылесос),
 switch_led (мастер-питание LED-ленты), alarm_mute (датчики газа/дыма).
-Генерируются sbermap только когда ключ присутствует в reported_state.
+Генерируются маппером только когда ключ присутствует в reported_state.
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.const import EntityCategory
+from salute_client.home.dto import AttributeValueType
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueType
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
 from custom_components.sberhome.switch import SberSbermapSwitch
 
 from .conftest import (
@@ -33,7 +33,7 @@ def _raw_with_reported(base: dict, key: str, value: bool) -> dict:
 
 
 def _coord_with_raw(raw_devices: dict[str, dict]) -> MagicMock:
-    """Coordinator-mock: DTO + sbermap entities + StateCache из raw-словарей."""
+    """Coordinator-mock: DTO + mapped entities + StateCache из raw-словарей."""
     coord = MagicMock()
     coord.devices, coord.entities = build_coordinator_caches(raw_devices)
     cache = StateCache()
@@ -68,7 +68,7 @@ class TestChildLockSwitch:
         assert entity.entity_category is EntityCategory.CONFIG
 
     def test_icon(self, entity):
-        """Иконка замка из FeatureSpec."""
+        """Иконка замка из FeatureRule."""
         assert entity.icon == "mdi:lock"
 
     def test_is_on(self, entity):
@@ -142,7 +142,7 @@ class TestAlarmMuteSwitch:
         assert entity.is_on is False
 
     def test_icon(self, entity):
-        """Иконка отключенного звонка из FeatureSpec."""
+        """Иконка отключенного звонка из FeatureRule."""
         assert entity.icon == "mdi:bell-off"
 
     @pytest.mark.asyncio

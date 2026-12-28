@@ -9,11 +9,19 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.home.auth import (
+    CompanionTokens,
+    CsafrontTokens,
+    SberIdTokens,
+)
+from salute_client.home.const import (
+    AUTH_METHOD_CSAFRONT,
+    AUTH_METHOD_SBERID,
+)
 
-from custom_components.sberhome._ha_token_store import HACsafrontTokenStore, HATokenStore
-from custom_components.sberhome.aiosber.auth import CompanionTokens, CsafrontTokens, SberIdTokens
-from custom_components.sberhome.aiosber.const import AUTH_METHOD_CSAFRONT, AUTH_METHOD_SBERID
+from custom_components.sberhome.auth.token_store import HACsafrontTokenStore, HATokenStore
 from custom_components.sberhome.const import CONF_AUTH_METHOD, CONF_ENABLED_DEVICE_IDS, DOMAIN
+from tests.registry_helpers import registered_devices
 
 from .fake_cloud import COMPANION_TOKENS, SBERID_TOKEN, device
 
@@ -46,7 +54,7 @@ def _credentials(method):
 async def _reset_form(hass, entry):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert set(result["menu_options"]) == {"settings", "reset_auth"}
+    assert set(result["menu_options"]) == {"devices", "settings", "reset_auth"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "reset_auth"}
     )
@@ -138,9 +146,9 @@ async def test_reset_stops_clients_and_preserves_registries(
     http = coordinator._shared_http
     ws_task = coordinator._ws_task
     entities = dict(er.async_get(hass).entities)
-    devices = dict(dr.async_get(hass).devices)
+    devices = registered_devices(hass)
     assert any(item.platform == DOMAIN for item in entities.values())
-    assert any(entry.entry_id in item.config_entries for item in devices.values())
+    assert dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     result = await _reset_form(hass, entry)
     await hass.config_entries.options.async_configure(result["flow_id"], {})
     await hass.async_block_till_done()
@@ -150,7 +158,7 @@ async def test_reset_stops_clients_and_preserves_registries(
     assert coordinator._ws_task is None
     assert coordinator._shared_http is None
     assert dict(er.async_get(hass).entities) == entities
-    assert dict(dr.async_get(hass).devices) == devices
+    assert registered_devices(hass) == devices
     assert AUTH_KEYS.isdisjoint(entry.data)
     assert entry.options[CONF_ENABLED_DEVICE_IDS] == ["dev-1"]
     for flow in entry.async_get_active_flows(hass, {SOURCE_REAUTH}):

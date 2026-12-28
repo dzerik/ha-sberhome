@@ -1,6 +1,7 @@
 """Tests for TTS surrogate name + description markers."""
 
-from custom_components.sberhome.aiosber.dto.scenario import ScenarioDto
+from salute_client.home.dto.scenario import ScenarioDto
+
 from custom_components.sberhome.tts_surrogate.marker import (
     MARKER_PREFIX,
     build_marker,

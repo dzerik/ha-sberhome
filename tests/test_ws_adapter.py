@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import aiohttp
 import pytest
 
-from custom_components.sberhome._ws_adapter import (
+from custom_components.sberhome.runtime.ws_adapter import (
     AiohttpWsAdapter,
     make_aiohttp_factory,
 )

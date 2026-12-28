@@ -13,15 +13,15 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.const import (
     CONF_ENABLED_DEVICE_IDS,
     CONF_ENABLED_DEVICE_UIDS,
     CONF_SELECTION_MIRROR,
     DOMAIN,
 )
-from custom_components.sberhome.selection_migration import async_migrate_selection
+from custom_components.sberhome.devices.selection_migration import async_migrate_selection
 
 
 def _dto(device_id: str, serial: str) -> DeviceDto:

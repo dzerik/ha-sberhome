@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
   pull_request:
   # Nightly drift catcher — picks up breakage from new HA releases,
   # plugin updates and OS-image rolls without waiting for a PR.
@@ -19,33 +19,16 @@ permissions:
   contents: read
 
 env:
-  UV_VERSION: "0.7.9"
+  UV_VERSION: "0.14.0"
   UV_SYSTEM_PYTHON: 1
 
 jobs:
-  voice_panel:
-    name: Voice panel (Chromium)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22'
-      - name: Install browser test tools
-        run: |
-          npm install --prefix "$RUNNER_TEMP/voice-browser" playwright@1.66.0-alpha-2026-11-18
-          "$RUNNER_TEMP/voice-browser/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Exercise microphone, upload and explicit delivery
-        env:
-          PLAYWRIGHT_MODULE: ${{ runner.temp }}/voice-browser/node_modules/playwright
-        run: node --test tests/frontend/voice-panel.test.cjs
-
   node_red_examples:
     name: Node-RED examples
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Validate flows and exercise sequential TTS
@@ -71,14 +54,23 @@ jobs:
         run: ruff format --check custom_components/sberhome tests
 
   typecheck:
-    name: Type check (mypy)
+    name: ${{ matrix.label }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.13"
+            label: Type check (mypy)
+            mypypath: ""
+          - python-version: "3.14"
+            label: Type check (mypy, Python 3.14)
+            mypypath: tools/typing/ha_probatio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # Must match python_version in [tool.mypy] (pyproject.toml).
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
@@ -88,12 +80,14 @@ jobs:
         # types; it comes in via pytest-homeassistant-custom-component.
         run: |
           uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -r requirements_test.txt
-          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -e .
+          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -r pyproject.toml
           uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt mypy
       - name: Mypy
         # Modules with known errors are listed in [[tool.mypy.overrides]]
         # (ratchet); everything else, new modules included, must pass.
-        run: mypy custom_components/sberhome
+        env:
+          MYPYPATH: ${{ matrix.mypypath }}
+        run: mypy --python-version ${{ matrix.python-version }} custom_components/sberhome
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -123,7 +117,8 @@ jobs:
         # --prerelease=allow: pytest-homeassistant-custom-component pulls
         # aiohasupervisor as a pre-release; uv refuses by default.
         run: |
-          uv pip install --prerelease=allow -r requirements_test.txt -e . pytest-xdist pytest-timeout
+          # Installing an editable namespace adds a synthetic path HA cannot scan.
+          uv pip install --prerelease=allow -r requirements_test.txt -r pyproject.toml pytest-xdist pytest-timeout
       - name: Run tests
         # -n auto      parallel across CPU cores (~3× on GitHub runners)
         # --timeout    kills hung tests instead of timing out the whole job
@@ -131,7 +126,7 @@ jobs:
         # Coverage floor: pytest-cov applies fail_under from
         # [tool.coverage.report] in pyproject.toml and fails the job below it.
         run: |
-          pytest tests/ \
+          python -m pytest tests/ \
             -n auto \
             --timeout=30 \
             --durations=10

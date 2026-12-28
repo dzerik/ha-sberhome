@@ -1,4 +1,4 @@
-"""Tests for extra binary sensors — sbermap-driven (PR #3 рефакторинга).
+"""Tests for extra binary sensors.
 
 Покрывает дополнительные binary_sensor entities (tamper, kitchen_water_low_level,
 replace_filter/ionizator, intercom incoming_call) на mock_devices_extra.

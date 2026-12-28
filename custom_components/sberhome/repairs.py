@@ -12,9 +12,9 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 
-from .conflict import detect_conflicts
 from .const import DOMAIN
-from .health import HealthInputs
+from .monitoring.conflict import detect_conflicts
+from .monitoring.health import HealthInputs
 
 UPDATE_FAILING_THRESHOLD = 5
 """Столько неудачных обновлений подряд превращаются в Repairs-замечание.

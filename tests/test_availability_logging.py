@@ -25,17 +25,17 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.sberhome import coordinator as coordinator_module
-from custom_components.sberhome.aiosber.auth import (
+from salute_client.home.auth import (
     AuthManager,
     CompanionTokens,
     InMemoryTokenStore,
 )
-from custom_components.sberhome.aiosber.transport import HttpTransport, WebSocketClient
-from custom_components.sberhome.api import SberAPI
+from salute_client.home.transport import HttpTransport, WebSocketClient
+
+from custom_components.sberhome import coordinator as coordinator_module
 from custom_components.sberhome.const import DOMAIN
 from custom_components.sberhome.coordinator import SberHomeCoordinator
+from custom_components.sberhome.runtime.api import SberAPI
 
 LOGGER_NAME = "custom_components.sberhome"
 

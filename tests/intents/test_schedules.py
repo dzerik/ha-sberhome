@@ -7,9 +7,8 @@ from typing import Any
 
 import pytest
 from homeassistant.exceptions import ServiceValidationError
-
-from custom_components.sberhome.intents.encoder import decode_scenario, encode_scenario
-from custom_components.sberhome.intents.schedules import (
+from salute_scenarios.encoder import decode_scenario, encode_scenario
+from salute_scenarios.schedules import (
     ReadOnlyScheduleError,
     ScheduleError,
     decode_time,
@@ -17,7 +16,8 @@ from custom_components.sberhome.intents.schedules import (
     encode_time,
     parse_schedule,
 )
-from custom_components.sberhome.intents.spec import IntentSpec, IntentTrigger
+from salute_scenarios.spec import IntentSpec, IntentTrigger
+
 from tests.intents.test_service import SAMPLE_SCENARIO, _build_service
 
 RULE = (

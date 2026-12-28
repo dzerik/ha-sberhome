@@ -7,16 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from salute_client.home.dto import AttributeValueDto
 
-from .action_errors import async_translate_cloud_errors
-from .aiosber.dto import AttributeValueDto
 from .const import DOMAIN, LOGGER, SPEAKER_MERGE_DOMAIN
 from .coordinator import SberHomeCoordinator
-from .identity import device_uid
+from .devices.identity import device_uid
+from .runtime.action_errors import async_translate_cloud_errors
 
 if TYPE_CHECKING:
-    from .aiosber.dto.device import DeviceDto
-    from .sbermap import HaEntityData
+    from salute_client.home.dto.device import DeviceDto
+
+    from .adapters.entities import HaEntityData
 
 
 def supports_sub_pairing(dto: DeviceDto) -> bool:
@@ -103,14 +104,15 @@ class SberBaseEntity(CoordinatorEntity[SberHomeCoordinator]):
         # Колонкам добавляем общий с sboom_ha identifier — HA сольёт устройства
         # в одну карточку (медиа sboom_ha + настройки sberhome). Общий ключ —
         # тот же serial, которым обе интеграции ключуют колонку.
-        from .sbermap import resolve_device_category
+        from salute_mapper.gateway_entities import resolve_device_category
 
         if dto is not None and resolve_device_category(dto) == "sber_speaker":
             identifiers.add((SPEAKER_MERGE_DOMAIN, serial))
         return DeviceInfo(
             identifiers=identifiers,
             name=name,
-            manufacturer="Sber",
+            manufacturer=(dto.device_info.manufacturer if dto and dto.device_info else None)
+            or "Sber",
             model=model,
             sw_version=sw_version,
             serial_number=serial,
@@ -133,7 +135,7 @@ class SberBaseEntity(CoordinatorEntity[SberHomeCoordinator]):
             LOGGER.exception("CommandTracker.record_sent failed")
 
     async def _async_send_attrs(self, attrs: list[AttributeValueDto]) -> None:
-        """Send list[AttributeValueDto] via aiosber + optimistic cache update.
+        """Send list[AttributeValueDto] via SDK + optimistic cache update.
 
         Raises:
             HomeAssistantError: Облако отвергло команду; при ошибке авторизации
@@ -144,7 +146,7 @@ class SberBaseEntity(CoordinatorEntity[SberHomeCoordinator]):
         async with async_translate_cloud_errors(self.coordinator):
             try:
                 # DeviceService.set_state делает HTTP PUT + optimistic patch
-                # state_cache (см. aiosber/service/device_service.py).
+                # state_cache (см. salute_client/home/service/device_service.py).
                 await self.coordinator.async_send_device_state(self._device_id, attrs)
             except Exception as err:
                 # Облако отклонило сам PUT — видно в DevTools; наружу уходит
@@ -165,5 +167,5 @@ class SberBaseEntity(CoordinatorEntity[SberHomeCoordinator]):
         self._track_command(states_dicts, requested_at)
 
         # Optimistic patch уже сделан DeviceService.set_state — нужно лишь
-        # пересобрать sbermap entities и уведомить HA-подписчиков.
+        # пересобрать mapped entities и уведомить HA-подписчиков.
         self.coordinator.rebuild_caches_and_notify()

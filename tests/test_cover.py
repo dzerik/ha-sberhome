@@ -1,4 +1,4 @@
-"""Tests for SberHome cover platform — sbermap-driven (PR #5 + bidirectional PR #9).
+"""Tests for SberHome cover platform.
 
 Проверяем:
 - создание entities из coordinator.entities (Platform.COVER);
@@ -15,11 +15,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.components.cover import CoverDeviceClass, CoverEntityFeature, CoverState
 from homeassistant.const import Platform
+from homeassistant.exceptions import HomeAssistantError
+from salute_client.home.dto import AttributeValueDto
+from salute_client.home.service.state_cache import StateCache
 
-from custom_components.sberhome.aiosber.dto import AttributeValueDto
-from custom_components.sberhome.aiosber.service.state_cache import StateCache
+from custom_components.sberhome.adapters.entities import HaEntityData
 from custom_components.sberhome.cover import SberSbermapCover, async_setup_entry
-from custom_components.sberhome.sbermap import HaEntityData
 
 from .conftest import build_coordinator_caches
 
@@ -195,6 +196,29 @@ class TestUnknownState:
 
 
 class TestValveFeatures:
+    async def test_valve_command_support_matches_its_advertised_features(self):
+        coord = _make_coordinator({"curtain_1": MOCK_CURTAIN})
+        entity = SberSbermapCover(
+            coord,
+            "curtain_1",
+            HaEntityData(
+                platform=Platform.COVER,
+                unique_id="curtain_1",
+                name="Valve",
+                state=CoverState.CLOSED,
+                sber_category="valve",
+            ),
+        )
+        with pytest.raises(HomeAssistantError):
+            await entity.async_set_cover_position(position=35)
+        with pytest.raises(HomeAssistantError):
+            await entity.async_stop_cover()
+        coord.async_send_device_state.assert_not_awaited()
+        await entity.async_open_cover()
+        coord.async_send_device_state.assert_awaited_once_with(
+            "curtain_1", [AttributeValueDto.of_int("open_set", 100)]
+        )
+
     def test_valve_has_no_position_and_stop(self):
         """Категория valve — только OPEN/CLOSE, без SET_POSITION/STOP."""
         coord = _make_coordinator({"curtain_1": MOCK_CURTAIN})

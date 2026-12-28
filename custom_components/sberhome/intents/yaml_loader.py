@@ -42,9 +42,9 @@ import re
 from typing import Any
 
 import voluptuous as vol
+from salute_scenarios.spec import IntentAction, IntentSpec
 
 from ..yaml_utils import slugify
-from .spec import IntentAction, IntentSpec
 
 _LOGGER = logging.getLogger(__name__)
 

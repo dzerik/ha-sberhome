@@ -1,4 +1,4 @@
-"""Support for SberHome TVs — sbermap-driven (PR #7 + PR #9)."""
+"""Support for SberHome TVs."""
 
 from __future__ import annotations
 
@@ -12,21 +12,12 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from salute_mapper.media import TV_SOURCES
 
+from .adapters.commands import commands
+from .adapters.entities import HaEntityData
 from .coordinator import SberHomeConfigEntry, SberHomeCoordinator
 from .entity import SberBaseEntity
-from .sbermap import (
-    TV_SOURCES,
-    HaEntityData,
-    build_tv_channel_command,
-    build_tv_custom_key_command,
-    build_tv_direction_command,
-    build_tv_mute_command,
-    build_tv_on_off_command,
-    build_tv_source_command,
-    build_tv_volume_command,
-    build_tv_volume_step_command,
-)
 
 PARALLEL_UPDATES = 1
 """Команды сущностей платформы уходят в облако Сбера по одной.
@@ -48,7 +39,7 @@ async def async_setup_entry(
             if ent.platform is Platform.MEDIA_PLAYER:
                 entities.append(SberSbermapMediaPlayer(coordinator, device_id, ent))
     async_add_entities(entities)
-    from .audio_entities import async_setup_audio_entities
+    from .audio.entities import async_setup_audio_entities
 
     async_setup_audio_entities(entry, Platform.MEDIA_PLAYER, async_add_entities)
 
@@ -135,47 +126,41 @@ class SberSbermapMediaPlayer(SberBaseEntity, MediaPlayerEntity):
         return ent.attributes.get("source")
 
     async def async_turn_on(self) -> None:
-        await self._async_send_attrs(build_tv_on_off_command(device_id=self._device_id, is_on=True))
+        await self._async_send_attrs(commands.power(device_id=self._device_id, is_on=True))
 
     async def async_turn_off(self) -> None:
-        await self._async_send_attrs(
-            build_tv_on_off_command(device_id=self._device_id, is_on=False)
-        )
+        await self._async_send_attrs(commands.power(device_id=self._device_id, is_on=False))
 
     async def async_set_volume_level(self, volume: float) -> None:
         await self._async_send_attrs(
-            build_tv_volume_command(device_id=self._device_id, volume_level=volume)
+            commands.tv_volume(device_id=self._device_id, volume_level=volume)
         )
 
     async def async_volume_up(self) -> None:
         await self._async_send_attrs(
-            build_tv_volume_step_command(device_id=self._device_id, direction="+")
+            commands.tv_volume_step(device_id=self._device_id, direction="+")
         )
 
     async def async_volume_down(self) -> None:
         await self._async_send_attrs(
-            build_tv_volume_step_command(device_id=self._device_id, direction="-")
+            commands.tv_volume_step(device_id=self._device_id, direction="-")
         )
 
     async def async_mute_volume(self, mute: bool) -> None:
-        await self._async_send_attrs(build_tv_mute_command(device_id=self._device_id, mute=mute))
+        await self._async_send_attrs(commands.tv_mute(device_id=self._device_id, mute=mute))
 
     async def async_select_source(self, source: str) -> None:
-        await self._async_send_attrs(
-            build_tv_source_command(device_id=self._device_id, source=source)
-        )
+        await self._async_send_attrs(commands.tv_source(device_id=self._device_id, source=source))
 
     async def async_send_custom_key(self, key: str) -> None:
-        await self._async_send_attrs(
-            build_tv_custom_key_command(device_id=self._device_id, key=key)
-        )
+        await self._async_send_attrs(commands.tv_custom_key(device_id=self._device_id, key=key))
 
     async def async_send_direction(self, direction: str) -> None:
         await self._async_send_attrs(
-            build_tv_direction_command(device_id=self._device_id, direction=direction)
+            commands.tv_direction(device_id=self._device_id, direction=direction)
         )
 
     async def async_play_channel(self, channel: int) -> None:
         await self._async_send_attrs(
-            build_tv_channel_command(device_id=self._device_id, channel=channel)
+            commands.tv_channel(device_id=self._device_id, channel=channel)
         )

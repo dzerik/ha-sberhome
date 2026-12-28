@@ -5,8 +5,8 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from salute_client.home.dto.device import DeviceDto
 
-from custom_components.sberhome.aiosber.dto.device import DeviceDto
 from custom_components.sberhome.coordinator import (
     DISCOVER_POLL_INTERVAL_SEC,
     HUB_CATEGORIES,
@@ -77,17 +77,12 @@ async def test_maybe_poll_discovery_throttled():
     from custom_components.sberhome.coordinator import SberHomeCoordinator
 
     coord = MagicMock(spec=SberHomeCoordinator)
-    from custom_components.sberhome.coordinator import ThrottledPoll
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     coord._scenarios_poll = ThrottledPoll(300, "Scenario")
     coord._ota_poll = ThrottledPoll(3600, "OTA")
     coord._discover_poll = ThrottledPoll(3600, "Discovery")
     coord._indicator_poll = ThrottledPoll(3600, "Indicator")
-    # Generic poll + per-domain refresh — реальные реализации (unbound-вызовы
-    # _maybe_poll_* делегируют в них; mock-заглушки сломали бы flow).
-    coord._throttled_poll = lambda poll, action: SberHomeCoordinator._throttled_poll(
-        coord, poll, action
-    )
     coord._refresh_ota = lambda: SberHomeCoordinator._refresh_ota(coord)
     coord._refresh_discovery = lambda: SberHomeCoordinator._refresh_discovery(coord)
     coord._refresh_indicator = lambda: SberHomeCoordinator._refresh_indicator(coord)
@@ -109,17 +104,12 @@ async def test_maybe_poll_discovery_runs_after_interval():
     from custom_components.sberhome.coordinator import SberHomeCoordinator
 
     coord = MagicMock(spec=SberHomeCoordinator)
-    from custom_components.sberhome.coordinator import ThrottledPoll
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     coord._scenarios_poll = ThrottledPoll(300, "Scenario")
     coord._ota_poll = ThrottledPoll(3600, "OTA")
     coord._discover_poll = ThrottledPoll(3600, "Discovery")
     coord._indicator_poll = ThrottledPoll(3600, "Indicator")
-    # Generic poll + per-domain refresh — реальные реализации (unbound-вызовы
-    # _maybe_poll_* делегируют в них; mock-заглушки сломали бы flow).
-    coord._throttled_poll = lambda poll, action: SberHomeCoordinator._throttled_poll(
-        coord, poll, action
-    )
     coord._refresh_ota = lambda: SberHomeCoordinator._refresh_ota(coord)
     coord._refresh_discovery = lambda: SberHomeCoordinator._refresh_discovery(coord)
     coord._refresh_indicator = lambda: SberHomeCoordinator._refresh_indicator(coord)
@@ -142,17 +132,12 @@ async def test_maybe_poll_discovery_skips_failing_devices():
     from custom_components.sberhome.coordinator import SberHomeCoordinator
 
     coord = MagicMock(spec=SberHomeCoordinator)
-    from custom_components.sberhome.coordinator import ThrottledPoll
+    from custom_components.sberhome.runtime.polling import ThrottledPoll
 
     coord._scenarios_poll = ThrottledPoll(300, "Scenario")
     coord._ota_poll = ThrottledPoll(3600, "OTA")
     coord._discover_poll = ThrottledPoll(3600, "Discovery")
     coord._indicator_poll = ThrottledPoll(3600, "Indicator")
-    # Generic poll + per-domain refresh — реальные реализации (unbound-вызовы
-    # _maybe_poll_* делегируют в них; mock-заглушки сломали бы flow).
-    coord._throttled_poll = lambda poll, action: SberHomeCoordinator._throttled_poll(
-        coord, poll, action
-    )
     coord._refresh_ota = lambda: SberHomeCoordinator._refresh_ota(coord)
     coord._refresh_discovery = lambda: SberHomeCoordinator._refresh_discovery(coord)
     coord._refresh_indicator = lambda: SberHomeCoordinator._refresh_indicator(coord)

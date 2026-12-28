@@ -12,9 +12,9 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from salute_client.home.auth import CsafrontTokens
 
-from custom_components.sberhome._ha_token_store import HACsafrontTokenStore
-from custom_components.sberhome.aiosber.auth import CsafrontTokens
+from custom_components.sberhome.auth.token_store import HACsafrontTokenStore
 from custom_components.sberhome.const import CONF_AUTH_METHOD, CONF_ENABLED_DEVICE_UIDS, DOMAIN
 
 from .fake_cloud import FakeSberCloud, device
@@ -151,4 +151,4 @@ async def test_entry_from_newer_version_is_not_downgraded(
 
     assert entry.state is ConfigEntryState.MIGRATION_ERROR
     assert entry.version == 4
-    assert "Cannot downgrade" in caplog.text
+    assert "Cannot downgrade" in caplog.text or "higher than the current version" in caplog.text

@@ -135,8 +135,8 @@ async def test_loaded_status_groups_speakers_and_reports_unavailable_recipients(
     from dataclasses import replace
     from types import SimpleNamespace
 
-    from custom_components.sberhome.aiosber.dto.device import NameDto
-    from custom_components.sberhome.aiosber.dto.values import AttributeValueDto
+    from salute_client.home.dto.device import NameDto
+    from salute_client.home.dto.values import AttributeValueDto
 
     panel, coord = live_voice_panel
     if not authorized:
@@ -186,7 +186,7 @@ async def test_cross_home_text_is_rejected_by_registered_websocket_before_synthe
 ):
     panel, coord = live_voice_panel
     with patch(
-        "custom_components.sberhome.voice_commands.async_synthesize", new_callable=AsyncMock
+        "custom_components.sberhome.audio.voice_commands.async_synthesize", new_callable=AsyncMock
     ) as synth:
         response = await panel(
             "voice/send_text",
