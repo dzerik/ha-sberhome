@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
   pull_request:
   # Nightly drift catcher — picks up breakage from new HA releases,
   # plugin updates and OS-image rolls without waiting for a PR.

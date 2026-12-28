@@ -5,9 +5,9 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
   pull_request:
-    branches: [main]
+    branches: [main, beta]
   schedule:
     # Weekly Monday 06:00 UTC — finds new CVEs since last scan.
     - cron: "0 6 * * 1"

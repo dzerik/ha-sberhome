@@ -1,9 +1,9 @@
 # SberHome for Home Assistant
 
-> [!WARNING]
-> **Бета после большого рефакторинга.** Мы перевели интеграции на общие библиотеки. Возможны «феерические» ошибки 🙂
+> [!IMPORTANT]
+> **Кандидат в стабильный выпуск.** Панель переехала в SberStack UI. Существующие записи SberHome оставьте на месте. Улучшили распознавание устройств, которые этот же Home Assistant публикует через MQTT Bridge, и настройки СберБум 2.0.
 >
-> Перед обновлением сделайте резервную копию Home Assistant. Если что-то пошло не так, [создайте issue](https://github.com/dzerik/ha-sberhome/issues/new). Укажите версии HA и интеграции, шаги для воспроизведения и фрагмент лога без личных данных и токенов.
+> Перед обновлением сделайте полную резервную копию Home Assistant. Обновите используемые интеграции вместе и перезапустите HA. [Как перенести настройки, профиль и карточки](https://github.com/dzerik/ha-sberstack-ui/blob/v1.10.0b9/docs/migration.md).
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![GitHub Release](https://img.shields.io/github/v/release/dzerik/ha-sberhome)](https://github.com/dzerik/ha-sberhome/releases)
