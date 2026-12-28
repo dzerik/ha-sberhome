@@ -3,9 +3,10 @@
 
 version: 2
 updates:
-  # Python runtime requirements (manifest.json `requirements` блок + dev deps).
+  # The separate security workflow resolves the HA manifest directly.
   - package-ecosystem: "pip"
-    directory: "/"
+    directories: ["/", "/.github"]
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: "weekly"
       day: "monday"

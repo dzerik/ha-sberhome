@@ -1,4 +1,4 @@
-# CodeQL static security analysis — Python.
+# CodeQL static security analysis for Python and GitHub Actions.
 # Docs: https://docs.github.com/code-security/code-scanning/automatically-scanning-your-code-for-vulnerabilities-and-errors
 
 name: CodeQL
@@ -9,7 +9,7 @@ on:
   pull_request:
     branches: [main, beta]
   schedule:
-    # Weekly Monday 06:00 UTC — finds new CVEs since last scan.
+    # Re-run the latest queries every Monday.
     - cron: "0 6 * * 1"
 
 permissions:
@@ -17,7 +17,11 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze Python
+    name: Analyze ${{ matrix.language }}
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
     runs-on: ubuntu-latest
     # Write only where needed: uploading the SARIF results.
     permissions:
@@ -29,17 +33,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: python
+          languages: ${{ matrix.language }}
           queries: security-extended
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          category: "/language:python"
+          category: "/language:${{ matrix.language }}"
