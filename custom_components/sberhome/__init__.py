@@ -52,6 +52,7 @@ from .devices.selection_migration import async_migrate_selection
 from .devices.unique_id_repair import async_repair_rotated_unique_ids
 from .monitoring.conflict import ISSUE_ID as CONFLICT_ISSUE_ID
 from .monitoring.conflict import async_update_conflict_issue
+from .monitoring.sberstack_notice import async_watch_sberstack_ui
 from .monitoring.single_entry import async_setup_multiple_entries_issue
 from .repairs import async_update_repair_issues
 from .runtime.api import REQUEST_TIMEOUT, SberAPI, async_init_ssl
@@ -106,6 +107,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # до этого остаются — замечание в Repairs говорит, какой из них управляет
     # панель. Подписка до настройки записей, живёт вместе с hass.
     async_setup_multiple_entries_issue(hass)
+    async_watch_sberstack_ui(hass, DOMAIN)
 
     return True
 
