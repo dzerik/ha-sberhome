@@ -29,6 +29,8 @@ TO_REDACT = {
     "client_uuid",
     "phone",
     "serial_number",
+    "external_id",
+    "sber_login",
     "serial",
     "ip_address",
     "mac_address",

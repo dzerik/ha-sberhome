@@ -18,6 +18,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from ..adapters.attr_labels import attr_label
 from ..adapters.staros import StarosSettingEntity
 from ..const import DOMAIN, SPEAKER_MERGE_DOMAIN, STEREO_MERGE_DOMAIN
 from ..coordinator import SberHomeConfigEntry, SberHomeCoordinator
@@ -56,6 +57,8 @@ class SberStarosSettingBase(CoordinatorEntity[SberHomeCoordinator]):
         self._node_type = spec.node_type
         self._attr_unique_id = spec.unique_id
         self._attr_name = spec.name
+        if spec.node_id == "LedBrightness" and spec.name == spec.node_id:
+            self._attr_name = attr_label("staros_LedBrightness", coordinator.hass.config.language)
         self._attr_entity_category = spec.entity_category
         self._attr_entity_registry_enabled_default = spec.enabled_by_default
         self._pair_id = None

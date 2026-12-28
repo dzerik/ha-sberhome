@@ -23,6 +23,7 @@ def local_exports(hass: HomeAssistant, devices: Mapping[str, DeviceDto]) -> Expo
         if bridge is None:
             continue
         known = set(getattr(bridge, "cloud_known_entities", ()))
+        login = entry.data.get("sber_login")
         entities = getattr(bridge, "entities", {})
         overrides = getattr(bridge, "redefinitions", {})
         for key in getattr(bridge, "enabled_entity_ids", ()):
@@ -35,6 +36,7 @@ def local_exports(hass: HomeAssistant, devices: Mapping[str, DeviceDto]) -> Expo
                 key,
                 known=key in known and entity is not None,
                 bridge_id=entry.entry_id,
+                mqtt_login=login if isinstance(login, str) else None,
                 prefix=getattr(bridge, "ha_serial_prefix", None),
                 hardware_serial=(hardware.get("serial_number") or "").strip()
                 or (hardware.get("mac") or "").strip(),

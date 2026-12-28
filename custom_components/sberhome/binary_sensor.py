@@ -31,12 +31,15 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     entities: list[BinarySensorEntity] = []
+    mapped_pairing: set[str] = set()
     for device_id, ha_entities in coordinator.entities.items():
         for ent in ha_entities:
             if ent.platform is Platform.BINARY_SENSOR and ent.sber_category != "sber_stereo_pair":
                 entities.append(SberSbermapBinarySensor(coordinator, device_id, ent))
+                if ent.state_attribute_key == "sub_pairing":
+                    mapped_pairing.add(device_id)
     for device_id, dto in coordinator.enabled_devices.items():
-        if supports_sub_pairing(dto):
+        if device_id not in mapped_pairing and supports_sub_pairing(dto):
             entities.append(SberHubPairing(coordinator, device_id))
     # Sber-wide "at_home" — глобальная переменная, читаемая через
     # /scenario/v2/home/variable/at_home. Прикрепляется к virtual
@@ -80,6 +83,18 @@ class SberSbermapBinarySensor(SberBaseEntity, BinarySensorEntity):
         )
         super().__init__(coordinator, device_id, suffix)
         self._ha_unique_id = ha_entity.unique_id
+        # Keep existing automations working when a speaker also exposes a writable switch.
+        if (
+            ha_entity.state_attribute_key == "staros_assistant_sounds_enabled"
+            and dto is not None
+            and dto.serial_number
+            and any(
+                setting.node_id == "assistant_sounds_enabled"
+                and setting.platform == Platform.SWITCH
+                for setting in coordinator.staros_settings_entities.get(dto.serial_number, ())
+            )
+        ):
+            self._attr_entity_registry_visible_default = False
         self._attr_device_class = ha_entity.device_class
         if ha_entity.entity_category is not None:
             self._attr_entity_category = ha_entity.entity_category

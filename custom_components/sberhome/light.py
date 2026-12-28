@@ -15,7 +15,7 @@ from homeassistant.components.light import (
     LightEntityFeature,
 )
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -57,13 +57,22 @@ async def async_setup_entry(
         if category not in _LIGHT_CATEGORIES:
             continue
         entities.append(SberLightEntity(coordinator, device_id))
-    # Sber-wide LED indicator (HSV) — настройка цвета индикации на уровне
-    # аккаунта. Прикрепляется к virtual device "Sber Indicator". Пользователь
-    # может сменить цвет/яркость для статуса "online" из HA UI.
-    # Создаётся всегда: в приложении Сбера эту настройку показывают розеткам
-    # и выключателям с LED-индикацией (не только колонкам), а признака
-    # поддержки индикации в данных устройств интеграция пока не разбирает.
-    entities.append(SberIndicatorLight(coordinator))
+    # Account-wide indicator colors may arrive after setup. Aura's own display
+    # is configured separately through the speaker settings screen.
+    if coordinator.indicator_colors and coordinator.indicator_colors.current_colors:
+        entities.append(SberIndicatorLight(coordinator))
+    else:
+        discovered = False
+
+        @callback
+        def discover_indicator() -> None:
+            nonlocal discovered
+            colors = coordinator.indicator_colors
+            if not discovered and colors and colors.current_colors:
+                discovered = True
+                async_add_entities([SberIndicatorLight(coordinator)])
+
+        entry.async_on_unload(coordinator.async_add_listener(discover_indicator))
     async_add_entities(entities)
 
 

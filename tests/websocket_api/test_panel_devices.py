@@ -410,6 +410,67 @@ async def test_loop_uses_exported_ids_even_without_partner_meta(
     assert "ha-12345678" not in str(diagnostics) and "light.one" not in str(diagnostics)
 
 
+async def test_mqtt_external_id_matches_only_a_local_child(
+    hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud, panel: Panel
+) -> None:
+    from base64 import urlsafe_b64encode
+    from types import SimpleNamespace
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.sberhome.diagnostics import async_get_config_entry_diagnostics
+
+    login = "synthetic-controller"
+    bridge_entry = MockConfigEntry(domain="sber_mqtt_bridge", data={"sber_login": login})
+    bridge_entry.add_to_hass(hass)
+    sources = {"light.a": SimpleNamespace(), "light.b": SimpleNamespace()}
+    bridge_entry.runtime_data = SimpleNamespace(
+        bridge=SimpleNamespace(
+            enabled_entity_ids=list(sources), cloud_known_entities=list(sources), entities=sources
+        )
+    )
+
+    def external(value):
+        return "demo::" + urlsafe_b64encode(value.encode()).decode().rstrip("=")
+
+    fake_cloud.devices = [
+        device(
+            "root",
+            external_id=external(login),
+            serial="",
+            device_info={"manufacturer": "WirenBoard", "model": "hub", "partner": "b2b"},
+            full_categories=[{"slug": "hub"}],
+        ),
+        *(
+            device(
+                key,
+                name="Spot",
+                serial="",
+                parent_id="root",
+                external_id=external(value),
+                device_info={"manufacturer": "B2B", "model": "light", "partner": "b2b"},
+                full_categories=[{"slug": "light"}],
+            )
+            for key, value in [
+                ("a", login + "-light.a"),
+                ("b", login + "-light.b"),
+                ("other", "foreign-light.a"),
+            ]
+        ),
+    ]
+    ha_entry = await setup_sberhome(options={"enabled_device_uids": []})
+    rows = {d["device_id"]: d for d in (await panel("get_devices"))["result"]["devices"]}
+    assert {k for k, row in rows.items() if row["is_own_loop"]} == {"root", "a", "b"}
+    assert rows["a"]["bridge_source_entity_id"] == "light.a"
+    assert rows["b"]["bridge_source_entity_id"] == "light.b"
+    assert rows["root"]["bridge_source_entity_id"] is None
+    assert rows["other"]["bridge_source_entity_id"] is None
+    diagnostics = await async_get_config_entry_diagnostics(hass, ha_entry)
+    for result in (rows, diagnostics):
+        assert login not in str(result)
+        assert external(login + "-light.a") not in str(result)
+
+
 async def test_vhub_complete_local_export_with_duplicate_names(
     hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud, panel: Panel
 ) -> None:

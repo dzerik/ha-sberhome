@@ -120,7 +120,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "SberHome ${GITHUB_REF_NAME#v}" \
+            --title "$GITHUB_REF_NAME" \
             --notes-file release-notes.md \
             "${flags[@]}" \
             sberhome.zip \

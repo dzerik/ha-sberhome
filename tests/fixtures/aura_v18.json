@@ -1,0 +1,311 @@
+{
+  "root": {
+    "settings": [
+      {
+        "id": "gr_assistant",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "assistant_sounds_enabled",
+            "type": "TOGGLE",
+            "title": "Звуковой отклик",
+            "enabled": false
+          },
+          {
+            "id": "quickCommands",
+            "type": "CARD",
+            "title": "Быстрые команды",
+            "action": "openScreen"
+          }
+        ]
+      },
+      {
+        "id": "gr_audio_1",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "equalizer",
+            "type": "EQUALIZER",
+            "title": "Эквалайзер",
+            "enabled": true,
+            "presets": {
+              "Ровный": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "Басы": [
+                4,
+                2,
+                -0.5,
+                -0.5,
+                -0.5
+              ],
+              "Голос": [
+                -1,
+                1,
+                3,
+                4,
+                1
+              ],
+              "Вечеринка": [
+                1,
+                2.5,
+                1,
+                2.5,
+                0.5
+              ],
+              "Эмбиент": [
+                -4,
+                -2.5,
+                -1,
+                0.5,
+                0.5
+              ]
+            },
+            "frequencies": [
+              "200 Гц",
+              "364 Гц",
+              "1.2 кГц",
+              "4 кГц",
+              "7.4 кГц"
+            ],
+            "minMaxStep": [
+              -4,
+              4,
+              0.5
+            ],
+            "activePreset": "Ровный",
+            "userPreset": {
+              "presetName": "Своя настройка",
+              "user": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "timeoutMs": 1000
+          },
+          {
+            "id": "audio_room_correction",
+            "type": "TOGGLE",
+            "title": "Автокоррекция звука",
+            "enabled": false,
+            "switchColor": "accent"
+          }
+        ]
+      },
+      {
+        "id": "autoVolumeControlGroup",
+        "type": "SETTINGS_GROUP",
+        "includedSettings": [
+          {
+            "id": "autoVolumeControlEnabled",
+            "type": "TOGGLE",
+            "title": "Адаптивная громкость",
+            "enabled": false,
+            "switchColor": "accent"
+          },
+          {
+            "id": "starcastVolume",
+            "type": "STARCAST_VOLUME",
+            "min": 0,
+            "max": 100,
+            "unitSymbol": "%",
+            "hideOn": "autoVolumeControlEnabled"
+          }
+        ]
+      },
+      {
+        "id": "gr_general_2",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "child_section",
+            "type": "CARD",
+            "title": "Для детей",
+            "action": "openScreen"
+          },
+          {
+            "id": "d2d_activation_host_mode_enabled",
+            "type": "TOGGLE",
+            "title": "Обнаружение устройств",
+            "enabled": true,
+            "switchColor": "accent"
+          }
+        ]
+      },
+      {
+        "id": "gr_display_1",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "disable_led_display",
+            "type": "TOGGLE",
+            "title": "Дисплей",
+            "enabled": true,
+            "switchColor": "accent"
+          },
+          {
+            "id": "led_equalizer_duration",
+            "type": "CARD",
+            "title": "Анимация музыки",
+            "action": "openScreen"
+          }
+        ]
+      },
+      {
+        "id": "enableAutoLedBrightnessGroup",
+        "type": "SETTINGS_GROUP",
+        "includedSettings": [
+          {
+            "id": "enableAutoLedBrightness",
+            "type": "TOGGLE",
+            "title": "Адаптивная яркость",
+            "enabled": true,
+            "switchColor": "accent"
+          },
+          {
+            "id": "LedBrightness",
+            "type": "SLIDER",
+            "value": 50,
+            "min": 10,
+            "max": 100,
+            "unitSymbol": "%",
+            "hideOn": "enableAutoLedBrightness"
+          }
+        ]
+      }
+    ]
+  },
+  "quickCommands": {
+    "settings": [
+      {
+        "id": "uiToggleSwitcher",
+        "type": "UI_TOGGLE_SWITCHER",
+        "title": "Включить всё",
+        "enabled": false,
+        "switchColor": "success"
+      },
+      {
+        "id": "gr27",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "playback",
+            "type": "TOGGLE",
+            "title": "Воспроизведение",
+            "enabled": true,
+            "switchColor": "success"
+          },
+          {
+            "id": "switchTracks",
+            "type": "TOGGLE",
+            "title": "Переключение",
+            "enabled": true,
+            "switchColor": "success"
+          },
+          {
+            "id": "volume",
+            "type": "TOGGLE",
+            "title": "Громкость",
+            "enabled": true,
+            "switchColor": "success"
+          }
+        ]
+      },
+      {
+        "id": "bluetooth",
+        "type": "TOGGLE",
+        "title": "Bluetooth",
+        "enabled": true,
+        "switchColor": "success"
+      },
+      {
+        "id": "gr28",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "navigation",
+            "type": "TOGGLE",
+            "title": "Навигация",
+            "enabled": true,
+            "switchColor": "success"
+          },
+          {
+            "id": "buttonHome",
+            "type": "TOGGLE",
+            "title": "Возврат в начало",
+            "enabled": true,
+            "switchColor": "success"
+          }
+        ]
+      },
+      {
+        "id": "smartHome",
+        "type": "TOGGLE",
+        "title": "Освещение, приборы и техника",
+        "enabled": true,
+        "switchColor": "success"
+      }
+    ]
+  },
+  "child_section": {
+    "settings": [
+      {
+        "id": "gr26",
+        "type": "SETTINGS_SECTION_GROUP",
+        "items": [
+          {
+            "id": "enable_child_voice_explicit",
+            "type": "TOGGLE",
+            "title": "Ограничения для детей",
+            "enabled": false,
+            "silentRefresh": true
+          },
+          {
+            "id": "age_mode",
+            "type": "TOGGLE",
+            "title": "Ограничения для всех",
+            "enabled": false,
+            "silentRefresh": true,
+            "switchColor": "accent"
+          }
+        ]
+      },
+      {
+        "id": "multi_profile",
+        "type": "TOGGLE",
+        "title": "Детский профиль в музыке",
+        "enabled": false
+      }
+    ]
+  },
+  "led_equalizer_duration": {
+    "settings": [
+      {
+        "id": "led_equalizer_settings",
+        "type": "RADIO_BUTTONS",
+        "checked": "30",
+        "screen": [
+          {
+            "title": "Всегда включена",
+            "value": "3600"
+          },
+          {
+            "title": "Включается на 30 секунд при запуске музыки",
+            "value": "30"
+          },
+          {
+            "title": "Выключена",
+            "value": "0"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -139,14 +139,31 @@ async def test_lamp_removed_from_account_has_no_stale_state(
     assert lamp.brightness is None
 
 
-async def test_indicator_without_colors_reports_nothing_and_sends_nothing(
+async def test_indicator_appears_once_when_colors_arrive(
     hass: HomeAssistant, setup_sberhome, fake_cloud: FakeSberCloud
 ) -> None:
-    """Облако не отдало цвета индикатора — сущность недоступна и в облако не пишет."""
-    await _lamp(hass, setup_sberhome, fake_cloud, reported=[ON])
-    indicator = hass.data[DATA_COMPONENT].get_entity("light.sber_indicator_led_indicator")
+    """An unsupported account has no phantom light. A later response adds it once."""
+    from salute_client.home.dto import IndicatorColor, IndicatorColors
 
-    assert hass.states.get("light.sber_indicator_led_indicator").state == STATE_UNAVAILABLE
+    entry, _ = await _lamp(hass, setup_sberhome, fake_cloud, reported=[ON])
+    coord = entry.runtime_data
+    entity_id = "light.sber_indicator_led_indicator"
+    assert hass.states.get(entity_id) is None
+    coord.indicator_colors = IndicatorColors(
+        default_colors=[],
+        current_colors=[IndicatorColor(id="a", hue=120, saturation=80, brightness=50)],
+    )
+    for _ in range(2):
+        coord.async_update_listeners()
+        await hass.async_block_till_done()
+    indicator = hass.data[DATA_COMPONENT].get_entity(entity_id)
+    assert indicator.unique_id == "sberhome_indicator_color"
+    assert indicator.available
+    assert hass.states.get(entity_id + "_2") is None
+    coord.indicator_colors = None
+    coord.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
     assert (indicator.is_on, indicator.brightness, indicator.hs_color) == (None, None, None)
     await indicator.async_turn_on()
     await indicator.async_turn_off()
