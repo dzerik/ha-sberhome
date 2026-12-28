@@ -4,7 +4,7 @@ pytest-homeassistant-custom-component>=0.13.316
 # The test plugin still patches habluetooth.util.recover_adapter.
 habluetooth<10
 ruff>=0.17.8
-av>=16.0.1,<20.0.0
+av>=19.1.0,<20.0.0
 websockets>=14.0
 mutagen==1.47.0; python_version < "3.14"
 mutagen==1.48.1; python_version >= "3.14"
