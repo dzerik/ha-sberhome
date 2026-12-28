@@ -2,7 +2,7 @@
   "common": {
     "sberstack_ui_title": "Панэль SberStack UI недаступная",
     "sberstack_ui_limits": "Без SberStack UI магчымасці наладжвання і дыягностыкі істотна абмежаваныя. Частка функцый даступная толькі ў панэлі. Ужо наладжаныя прылады працягнуць працаваць.",
-    "sberstack_ui_install": "[Усталюйце SberStack UI](https://github.com/dzerik/ha-sberstack-ui#readme), перазапусціце Home Assistant і дадайце SberStack UI ў раздзеле [Прылады і службы](/config/integrations).",
+    "sberstack_ui_install": "[Усталюйце SberStack UI]({install_url}), перазапусціце Home Assistant і дадайце SberStack UI ў раздзеле [Прылады і службы](/config/integrations).",
     "sberstack_ui_setup": "SberStack UI ужо ўсталяваны. Дадайце інтэграцыю ў раздзеле [Прылады і службы](/config/integrations).",
     "sberstack_ui_enable": "Уключыце SberStack UI ў раздзеле [Прылады і службы](/config/integrations).",
     "sberstack_ui_check": "SberStack UI не загрузіўся. Праверце стан інтэграцыі ў раздзеле [Прылады і службы](/config/integrations) і адкрыйце [журнал](/config/logs)."

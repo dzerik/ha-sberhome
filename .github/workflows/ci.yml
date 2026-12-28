@@ -80,7 +80,7 @@ jobs:
         # types; it comes in via pytest-homeassistant-custom-component.
         run: |
           uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -r requirements_test.txt
-          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -e .
+          uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt -r pyproject.toml
           uv pip install --prerelease=allow --constraint=.github/workflows/constraints.txt mypy
       - name: Mypy
         # Modules with known errors are listed in [[tool.mypy.overrides]]
@@ -117,7 +117,8 @@ jobs:
         # --prerelease=allow: pytest-homeassistant-custom-component pulls
         # aiohasupervisor as a pre-release; uv refuses by default.
         run: |
-          uv pip install --prerelease=allow -r requirements_test.txt -e . pytest-xdist pytest-timeout
+          # Installing an editable namespace adds a synthetic path HA cannot scan.
+          uv pip install --prerelease=allow -r requirements_test.txt -r pyproject.toml pytest-xdist pytest-timeout
       - name: Run tests
         # -n auto      parallel across CPU cores (~3× on GitHub runners)
         # --timeout    kills hung tests instead of timing out the whole job
@@ -125,7 +126,7 @@ jobs:
         # Coverage floor: pytest-cov applies fail_under from
         # [tool.coverage.report] in pyproject.toml and fails the job below it.
         run: |
-          pytest tests/ \
+          python -m pytest tests/ \
             -n auto \
             --timeout=30 \
             --durations=10

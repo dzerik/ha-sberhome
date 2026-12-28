@@ -2,7 +2,7 @@
   "common": {
     "sberstack_ui_title": "SberStack UI paneli mavjud emas",
     "sberstack_ui_limits": "SberStack UI bo‘lmasa, sozlash va diagnostika imkoniyatlari ancha cheklanadi. Ayrim funksiyalar faqat panelda mavjud. Avval sozlangan qurilmalar ishlashda davom etadi.",
-    "sberstack_ui_install": "[SberStack UI ni o‘rnating](https://github.com/dzerik/ha-sberstack-ui#readme), Home Assistant ni qayta ishga tushiring va [Qurilmalar va xizmatlar](/config/integrations) bo‘limida SberStack UI ni qo‘shing.",
+    "sberstack_ui_install": "[SberStack UI ni o‘rnating]({install_url}), Home Assistant ni qayta ishga tushiring va [Qurilmalar va xizmatlar](/config/integrations) bo‘limida SberStack UI ni qo‘shing.",
     "sberstack_ui_setup": "SberStack UI o‘rnatilgan. Integratsiyani [Qurilmalar va xizmatlar](/config/integrations) bo‘limida qo‘shing.",
     "sberstack_ui_enable": "[Qurilmalar va xizmatlar](/config/integrations) bo‘limida SberStack UI ni yoqing.",
     "sberstack_ui_check": "SberStack UI yuklanmadi. [Qurilmalar va xizmatlar](/config/integrations) bo‘limida integratsiya holatini tekshiring va [jurnalni](/config/logs) oching."
