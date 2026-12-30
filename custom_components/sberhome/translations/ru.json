@@ -643,6 +643,9 @@
     "yaml_unavailable": {
       "message": "Не удалось прочитать configuration.yaml: {error}"
     },
+    "yaml_duplicate_scenario_id": {
+      "message": "В сценарии {slug} указан scenario_id, который уже используется в другом YAML-сценарии."
+    },
     "yaml_invalid": {
       "message": "Ошибка в секции sberhome файла configuration.yaml: {error}"
     },

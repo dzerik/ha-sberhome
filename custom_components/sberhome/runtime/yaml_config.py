@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -9,12 +10,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from ..const import DOMAIN, LOGGER
-from ..intents.reconciler import reconcile_intents
+from ..intents.reconciler import ReconcileReport, reconcile_intents
 from ..intents.service import IntentService
-from ..intents.yaml_loader import INTENTS_SCHEMA, load_intents_from_config
+from ..intents.yaml_loader import INTENTS_SCHEMA, DuplicateScenarioId, load_intents_from_config
 from ..listeners import LISTENERS_SCHEMA, load_listeners_from_config
 
 if TYPE_CHECKING:
+    from salute_scenarios.spec import IntentSpec
+
     from ..coordinator import SberHomeConfigEntry, SberHomeCoordinator
 
 # YAML-config для voice intents — опциональная декларативная альтернатива
@@ -97,6 +100,30 @@ def async_load_yaml(hass: HomeAssistant, config: dict[str, Any]) -> None:
     hass.data[_HASS_DATA_YAML_LISTENERS] = listener_specs
 
 
+_YAML_LOCK = f"{DOMAIN}_yaml_lock"
+_INTENT_IDS = "yaml_intent_ids"
+
+
+async def _sync_yaml(
+    hass: HomeAssistant,
+    entry: SberHomeConfigEntry,
+    coord: SberHomeCoordinator,
+    specs: list[IntentSpec],
+) -> ReconcileReport:
+    """Persist IDs per config entry, including successes before a partial failure."""
+    before = entry.data.get(_INTENT_IDS, {})
+    bindings = dict(before)
+    try:
+        return await reconcile_intents(
+            IntentService(coord), specs, homes=coord.state_cache.get_homes(), bindings=bindings
+        )
+    finally:
+        if bindings != before:
+            hass.config_entries.async_update_entry(
+                entry, data={**entry.data, _INTENT_IDS: bindings}
+            )
+
+
 async def async_reconcile_yaml_intents(
     hass: HomeAssistant, coordinator: SberHomeCoordinator
 ) -> None:
@@ -105,13 +132,13 @@ async def async_reconcile_yaml_intents(
     Best-effort: ошибка не блокирует setup интеграции. Подробный отчёт
     о create/update/orphan/failed уходит в LOGGER.info / warning.
     """
-    yaml_specs = hass.data.get(_HASS_DATA_YAML_INTENTS) or []
-    if not yaml_specs:
-        return
     try:
-        service = IntentService(coordinator)
-        homes = coordinator.state_cache.get_homes()
-        report = await reconcile_intents(service, yaml_specs, homes=homes)
+        async with hass.data.setdefault(_YAML_LOCK, asyncio.Lock()):
+            yaml_specs = hass.data.get(_HASS_DATA_YAML_INTENTS) or []
+            if not yaml_specs:
+                return
+            assert coordinator.config_entry is not None
+            report = await _sync_yaml(hass, coordinator.config_entry, coordinator, yaml_specs)
         LOGGER.info("YAML intents reconciled: %s", report.summary_line())
     except Exception:
         LOGGER.exception(
@@ -176,14 +203,17 @@ def async_apply_yaml_listeners(hass: HomeAssistant, coordinator: SberHomeCoordin
 
 async def async_reload_yaml(hass: HomeAssistant, entry: SberHomeConfigEntry) -> dict[str, Any]:
     """Validate configuration and apply the updated intents and listeners."""
-    from homeassistant.config import load_yaml_config_file
+    async with hass.data.setdefault(_YAML_LOCK, asyncio.Lock()):
+        return await _reload_locked(hass, entry)
+
+
+async def _reload_locked(hass: HomeAssistant, entry: SberHomeConfigEntry) -> dict[str, Any]:
+    from homeassistant.config import async_hass_config_yaml
 
     coord = entry.runtime_data
 
     try:
-        # HA helper: возвращает уже распарсенный configuration.yaml.
-        yaml_path = hass.config.path("configuration.yaml")
-        yaml_config = await hass.async_add_executor_job(load_yaml_config_file, yaml_path)
+        yaml_config = await async_hass_config_yaml(hass)
     except OSError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
@@ -200,14 +230,18 @@ async def async_reload_yaml(hass: HomeAssistant, entry: SberHomeConfigEntry) -> 
     try:
         validated = CONFIG_SCHEMA({DOMAIN: yaml_config.get(DOMAIN) or {}})
         specs = load_intents_from_config(validated[DOMAIN].get(CONF_INTENTS) or [])
+    except DuplicateScenarioId as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="yaml_duplicate_scenario_id",
+            translation_placeholders={"slug": err.slug},
+        ) from err
     except (vol.Invalid, ValueError) as err:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="yaml_invalid",
             translation_placeholders={"error": str(err)},
         ) from err
-
-    hass.data[_HASS_DATA_YAML_INTENTS] = specs
 
     # Listeners (v5.5.0+) перечитываем в той же service-команде.
     # Cross-collection slug collision: intents reserved первыми.
@@ -221,11 +255,10 @@ async def async_reload_yaml(hass: HomeAssistant, entry: SberHomeConfigEntry) -> 
             translation_key="yaml_invalid",
             translation_placeholders={"error": f"listeners: {err}"},
         ) from err
+    hass.data[_HASS_DATA_YAML_INTENTS] = specs
     hass.data[_HASS_DATA_YAML_LISTENERS] = listener_specs
 
-    report = await reconcile_intents(
-        IntentService(coord), specs, homes=coord.state_cache.get_homes()
-    )
+    report = await _sync_yaml(hass, entry, coord, specs)
     # Listeners применяются отдельно от reconcile — home_id резолв
     # из state_cache + replace в coordinator.listener_registry.
     async_apply_yaml_listeners(hass, coord)

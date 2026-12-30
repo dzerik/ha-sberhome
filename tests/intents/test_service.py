@@ -85,6 +85,86 @@ SAMPLE_SCENARIO = {
 }
 
 
+@pytest.mark.parametrize(
+    "invalid", [None, {}, [None], [{"name": "no identifier"}], [{"id": "one", "name": None}]]
+)
+async def test_malformed_snapshot_blocks_yaml_creation(invalid):
+    from custom_components.sberhome.intents.reconciler import reconcile_intents
+
+    service, coord = _build_service(list_response={"scenarios": invalid})
+    spec = IntentSpec(
+        name="Morning", phrases=["morning"], actions=[], raw_extras={"yaml_slug": "morning"}
+    )
+    report = await reconcile_intents(service, [spec], bindings={})
+    assert report.failed and not report.created
+    coord.client.transport.post.assert_not_awaited()
+
+
+@pytest.mark.parametrize("wrapped", [True, False])
+async def test_existing_scenario_on_second_page_is_not_recreated(wrapped):
+    from custom_components.sberhome.intents.reconciler import reconcile_intents
+
+    service, coord = _build_service()
+    first, last = MagicMock(), MagicMock()
+    data = {"scenarios": [SAMPLE_SCENARIO]}
+    first.json.return_value = {
+        **({"result": data} if wrapped else data),
+        "pagination": {"offset": "0", "limit": 1, "has_next": True},
+    }
+    last.json.return_value = {
+        "scenarios": [{**SAMPLE_SCENARIO, "name": "Evening", "id": "sc-2"}],
+        "pagination": {"offset": 1, "has_next": False},
+    }
+    coord.client.transport.get.side_effect = [first, last]
+    spec = IntentSpec(name="Evening", phrases=["evening"], raw_extras={"yaml_slug": "evening"})
+    report = await reconcile_intents(service, [spec], bindings={})
+    assert report.failed and "scenario_id" in report.failed[0][1]
+    assert coord.client.transport.get.await_args.kwargs["params"]["pagination.offset"] == "1"
+    coord.client.transport.post.assert_not_awaited()
+
+
+@pytest.mark.parametrize("rows", [[], [SAMPLE_SCENARIO]])
+async def test_pagination_must_make_progress(rows):
+    service, coord = _build_service(
+        list_response={"result": {"scenarios": rows, "pagination": {"has_next": True}}}
+    )
+    with pytest.raises(ValueError):
+        await service.list_intents(require_complete=True)
+    assert coord.client.transport.get.await_count <= 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"scenarios": [SAMPLE_SCENARIO], "pagination": {"offset": 1}},
+        {"scenarios": [SAMPLE_SCENARIO], "pagination": {"has_next": "unknown"}},
+        {"result": {"scenarios": [], "pagination": {}}, "pagination": {"has_next": True}},
+    ],
+)
+async def test_conflicting_pagination_cannot_authorize_creation(payload):
+    service, coord = _build_service(list_response=payload)
+    with pytest.raises(ValueError):
+        await service.list_intents(require_complete=True)
+    assert coord.client.transport.get.await_count == 1
+
+
+async def test_paginated_scenarios_have_a_finite_request_budget():
+    service, coord = _build_service()
+
+    def page(*args, **kwargs):
+        response = MagicMock()
+        response.json.return_value = {
+            "scenarios": [{**SAMPLE_SCENARIO, "id": str(coord.client.transport.get.await_count)}],
+            "pagination": {"has_next": True},
+        }
+        return response
+
+    coord.client.transport.get.side_effect = page
+    with pytest.raises(ValueError, match="Too many"):
+        await service.list_intents(require_complete=True)
+    assert coord.client.transport.get.await_count == 100
+
+
 class TestListIntents:
     @pytest.mark.asyncio
     async def test_returns_specs_with_last_fired_at(self):

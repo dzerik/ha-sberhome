@@ -47,22 +47,37 @@ class IntentService:
     # ------------------------------------------------------------------
     # Read
     # ------------------------------------------------------------------
-    async def list_intents(self, history: IntentHistory | None = None) -> list[IntentSpec]:
+    async def list_intents(
+        self, history: IntentHistory | None = None, *, require_complete: bool = False
+    ) -> list[IntentSpec]:
         """Все сценарии Sber как IntentSpec'ы.
 
         Дёргает /scenario/v2/scenario, parsing в spec'ы. Кэш сценариев
         в координаторе (coordinator.scenarios) тоже обновляется
         периодически, но мы шлём свежий fetch — UI ждёт точного списка
-        после CRUD-операций.
+        после CRUD-операций. Для записи из YAML require_complete запрещает
+        отбрасывать повреждённые записи, которые допустимо пропустить в панели.
         """
         # API возвращает list[ScenarioDto] — но мы хотим raw dict для
         # forward-compat с raw_extras. Используем low-level transport.
-        resp = await self._coord.client.transport.get("/scenario/v2/scenario")
-        payload = resp.json()
-        # Sber отдаёт {"scenarios": [...], "pagination": {...}} — НЕ
-        # обёрнутый в "result" (live observation).
-        scenarios = _extract_scenarios_list(payload)
-        specs = [decode_scenario(s) for s in scenarios]
+        path = "/scenario/v2/scenario"
+        transport = self._coord.client.transport
+        seen: set[str] = set()
+        specs: list[IntentSpec] = []
+        # Never reconcile a partial list. Bound a faulty server that keeps
+        # announcing new pages, even if it gives us distinct IDs each time.
+        params: dict[str, str] = {}
+        for _ in range(100):
+            response = (
+                await transport.get(path, params=params) if params else await transport.get(path)
+            )
+            items, more = _scenario_page(response.json(), seen, require_complete=require_complete)
+            specs.extend(decode_scenario(item) for item in items)
+            if not more:
+                break
+            params = {"pagination.offset": str(len(seen)), "pagination.limit": str(len(items))}
+        else:
+            raise ValueError("Too many scenario pages")
         # Заполняем last_fired_at из event log (best-effort).
         await self._populate_last_fired_at(specs, history)
         return specs
@@ -359,17 +374,41 @@ class IntentService:
                 spec.last_fired_at = latest.get((spec.home_id, spec.id))
 
 
-def _extract_scenarios_list(payload: Any) -> list[dict[str, Any]]:
-    """Достать `scenarios[]` из ответа /scenario/v2/scenario."""
+def _scenario_page(
+    payload: Any, seen: set[str], *, require_complete: bool
+) -> tuple[list[dict[str, Any]], bool]:
+    """Accept Gateway and wrapped pages, never an ambiguous or repeated snapshot."""
+    page = payload.get("pagination") if isinstance(payload, dict) else None
     if isinstance(payload, dict) and "result" in payload and len(payload) <= 2:
         payload = payload["result"]
-    if isinstance(payload, dict):
-        items = payload.get("scenarios")
-        if isinstance(items, list):
-            return [s for s in items if isinstance(s, dict)]
-    if isinstance(payload, list):
-        return [s for s in payload if isinstance(s, dict)]
-    return []
+        if isinstance(payload, dict) and "pagination" in payload:
+            if page is not None and page != payload["pagination"]:
+                raise ValueError("Conflicting scenario pagination")
+            page = payload["pagination"]
+    items = payload.get("scenarios") if isinstance(payload, dict) else payload
+    # Preserve the read-only panel's best-effort list. The same fallback
+    # must never be used to decide that an unlinked scenario is absent.
+    if not require_complete and not (isinstance(page, dict) and page.get("has_next")):
+        if not isinstance(items, list):
+            return [], False
+        return [s for s in items if isinstance(s, dict)], False
+    if not isinstance(items, list):
+        raise ValueError("Invalid scenario list")
+    if page is None:
+        page = {}
+    if not isinstance(page, dict) or str(page.get("offset", len(seen))) != str(len(seen)):
+        raise ValueError("Unexpected scenario page offset")
+    more = page.get("has_next", False)
+    if not isinstance(more, bool) or (not items and (more or seen)):
+        raise ValueError("Incomplete scenario page")
+    for item in items:
+        sid = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(sid, str) or not sid.strip() or sid in seen:
+            raise ValueError("Missing or repeated scenario ID")
+        if require_complete and not isinstance(item.get("name"), str):
+            raise ValueError("Invalid scenario name")
+        seen.add(sid)
+    return items, more
 
 
 __all__ = ["IntentService"]

@@ -268,6 +268,9 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.selection_migration_pending: bool = False
         # Stats для panel (PR #12) — count + last timestamps.
         self.last_polling_at: float | None = None
+        # A state push or partial tree cannot establish absence from a home.
+        self.inventory_updated_at: float | None = None
+        self.inventory_error: str | None = "pending"
         self.polling_count: int = 0
         self.error_count: int = 0
         # Ring buffer WS/command сообщений + panel subscribers — вынесено
@@ -574,6 +577,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             # Multi-home aware refresh через SDK — 4 параллельных flat-list
             # запроса + naполняет state_cache, raw_devices, enums.
+            self.inventory_error = "pending"
             await self.client.device_service.refresh()
             LOGGER.debug(
                 "Updated %d devices from API",
@@ -677,6 +681,11 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._start_ws_task()
 
         data = self._derive_data()
+        if getattr(self.client.device_service, "last_refresh_degraded", False) is True:
+            self.inventory_error = "partial"
+        else:
+            self.inventory_updated_at = self.last_polling_at
+            self.inventory_error = None
         self._mark_poll_recovered()
         return data
 
@@ -700,6 +709,7 @@ class SberHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             failure: Исключение, которое опрос сейчас поднимет (его текст —
                 причина в журнале).
         """
+        self.inventory_error = "failed"
         self.last_update_success = False
         entry = getattr(self, "config_entry", None)
         if entry is not None and entry.state is ConfigEntryState.SETUP_IN_PROGRESS:

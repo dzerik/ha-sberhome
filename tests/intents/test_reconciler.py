@@ -78,6 +78,96 @@ def _make_service(existing: list[IntentSpec]):
     return svc
 
 
+class TestScenarioLinks:
+    async def test_rejected_rebind_does_not_change_the_next_update(self):
+        service = _make_service([_sber_spec("one", "Morning"), _sber_spec("two", "Other")])
+        bindings = {"morning": "one"}
+        spec = _yaml_spec("Morning", "morning")
+        service.update_intent.side_effect = RuntimeError("rejected")
+        failed = await reconcile_intents(service, [replace(spec, id="two")], bindings=bindings)
+        assert failed.failed and bindings == {"morning": "one"}
+        service.update_intent.side_effect = None
+        service.update_intent.reset_mock()
+        await reconcile_intents(service, [spec], bindings=bindings)
+        assert [a.args[0] for a in service.update_intent.await_args_list] == ["one"]
+
+    async def test_learn_marker_then_rename_without_description(self):
+        spec = _yaml_spec("Morning", "morning")
+        old = _sber_spec("one", "Morning", "morning", phrases=spec.phrases)
+        bindings = {}
+        service = _make_service([old])
+        report = await reconcile_intents(service, [spec], bindings=bindings)
+        assert report.unchanged == ["morning"]
+        assert bindings == {"morning": "one"}
+        service.list_intents.return_value = [replace(old, description="")]
+        report = await reconcile_intents(service, [replace(spec, name="New")], bindings=bindings)
+        assert report.updated == ["morning"]
+        assert service.update_intent.await_args.args[0] == "one"
+        service.create_intent.assert_not_awaited()
+        report = await reconcile_intents(service, [], bindings=bindings)
+        assert report.orphans == ["morning"]
+        service.delete_intent.assert_not_awaited()
+
+    @pytest.mark.parametrize("marker", [None, "morning"])
+    async def test_existing_duplicates_require_explicit_selection(self, marker):
+        service = _make_service([_sber_spec(sid, "Morning", marker) for sid in ("one", "two")])
+        spec = _yaml_spec("Morning", "morning")
+        bindings = {}
+        result = await reconcile_intents(service, [spec], bindings=bindings)
+        assert result.failed and "scenario_id" in result.failed[0][1]
+        service.update_intent.assert_not_awaited()
+        result = await reconcile_intents(service, [replace(spec, id="two")], bindings=bindings)
+        assert result.updated == ["morning"] and bindings == {"morning": "two"}
+        assert service.update_intent.await_args.args[0] == "two"
+        service.delete_intent.assert_not_awaited()
+        service.create_intent.assert_not_awaited()
+
+    async def test_blank_name_does_not_prove_absence(self):
+        service = _make_service([_sber_spec("one", " ")])
+        report = await reconcile_intents(service, [_yaml_spec("Morning", "morning")])
+        assert report.failed
+        service.create_intent.assert_not_awaited()
+
+    async def test_same_name_in_another_home_does_not_prevent_creation(self):
+        service = _make_service([replace(_sber_spec("other", "Morning"), home_id="home-2")])
+        result = await reconcile_intents(
+            service, [_yaml_spec("Morning", "morning")], homes=TWO_HOMES
+        )
+        assert result.created == ["morning"]
+        service.update_intent.assert_not_awaited()
+
+    @pytest.mark.parametrize("marker", ["other", None])
+    async def test_cannot_reassign_another_slug(self, marker):
+        service = _make_service([_sber_spec("one", "Other", marker)])
+        bindings = {} if marker else {"other": "one"}
+        spec = replace(_yaml_spec("Morning", "morning"), id="one")
+        result = await reconcile_intents(service, [spec], bindings=bindings)
+        assert result.failed and "another" in result.failed[0][1]
+        service.update_intent.assert_not_awaited()
+        service.create_intent.assert_not_awaited()
+
+    @pytest.mark.parametrize("found", [True, False])
+    async def test_incomplete_list_resolves_by_id_or_fails_closed(self, found):
+        service = _make_service([])
+        spec = _yaml_spec("Morning", "morning")
+        service.get_intent.return_value = (
+            _sber_spec("one", "Morning", phrases=spec.phrases) if found else None
+        )
+        result = await reconcile_intents(service, [spec], bindings={"morning": "one"})
+        service.get_intent.assert_awaited_once_with("one")
+        assert bool(result.failed) is not found
+        assert result.unchanged == (["morning"] if found else [])
+        service.create_intent.assert_not_awaited()
+
+    async def test_no_id_is_not_a_success(self):
+        service = _make_service([])
+        spec = _yaml_spec("Morning", "morning")
+        service.create_intent = AsyncMock(return_value=spec)
+        bindings = {}
+        report = await reconcile_intents(service, [spec], bindings=bindings)
+        assert report.failed and report.created == [] and bindings == {}
+
+
 class TestReconcileCreatePath:
     @pytest.mark.asyncio
     async def test_creates_new_intents(self):

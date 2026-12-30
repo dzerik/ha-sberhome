@@ -643,6 +643,9 @@
     "yaml_unavailable": {
       "message": "configuration.yaml faylini oʻqib boʻlmadi: {error}"
     },
+    "yaml_duplicate_scenario_id": {
+      "message": "{slug} ssenariysidagi scenario_id boshqa YAML ssenariysida allaqachon ishlatilgan."
+    },
     "yaml_invalid": {
       "message": "configuration.yaml faylining sberhome boʻlimida xato bor: {error}"
     },

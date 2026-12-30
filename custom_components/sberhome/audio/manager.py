@@ -16,6 +16,10 @@ from uuid import uuid4
 from homeassistant.core import HomeAssistant, callback
 from salute_client.cast import CastCertificateError, CastProtocolError
 from salute_client.exceptions import AuthError
+from salute_client.sboom import StarOSDevice, StarOSIdentityError, StarOSResolver
+from websockets.exceptions import WebSocketException
+
+from .discovery import async_discover_speaker
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -74,23 +78,51 @@ class AudioDeviceState:
     position_updated_at: datetime | None = None
 
 
-async def async_resolve_speaker(hass: HomeAssistant, device: Any) -> str:
-    """Resolve an exact StarOS identity with HA's shared zeroconf instance."""
-    from homeassistant.components import zeroconf
+async def async_resolve_speaker(
+    hass: HomeAssistant,
+    device: Any,
+    *,
+    resolver: StarOSResolver | None = None,
+    probe: Callable[[str], Awaitable[bool]] | None = None,
+) -> str:
+    """Combine the local control channel and shared DNS-SD for one physical speaker."""
+    from .voice_coexistence import speaker_candidates
 
-    azc = await zeroconf.async_get_async_instance(hass)
-    service_type = "_staros._tcp.local."
-    info = await azc.async_get_service_info(
-        service_type, f"{device.canonical_id}.{service_type}", timeout=4000
-    )
-    if info is None:
+    active, configured = speaker_candidates(hass, device.serial, device.product)
+
+    candidates: tuple[StarOSDevice, ...] = ()
+    attempted: set[str] = set()
+
+    async def discover() -> StarOSDevice | None:
+        nonlocal candidates
+        candidates = await async_discover_speaker(hass, device.canonical_id)
+        return candidates[0] if candidates else None
+
+    async def verify(host: str) -> bool:
+        if probe is None or host in attempted:
+            return False
+        attempted.add(host)
+        return await probe(host)
+
+    try:
+        host = await (resolver or StarOSResolver()).resolve(
+            device.serial,
+            device.product,
+            active=active,
+            configured=configured,
+            probe=verify,
+            discover=discover,
+        )
+    except StarOSIdentityError:
+        raise AudioError("audio_certificate_mismatch") from None
+    if host is None:
         raise AudioError("audio_unavailable")
-    props = info.properties
-    if props.get(b"id") != device.serial.encode() or props.get(b"type") != device.product.encode():
-        raise AudioError("audio_certificate_mismatch")
-    addresses = info.parsed_scoped_addresses()
-    host = next((address for address in addresses if ":" not in address), None)
-    if host is None or info.port != 20000:
+    if len(candidates) > 1 and probe is not None:
+        # The resolver checked the identity, model and port of this single
+        # service record. Only addresses vary. Probe before the first send.
+        for candidate in candidates:
+            if await verify(candidate.host):
+                return candidate.host
         raise AudioError("audio_unavailable")
     return host
 
@@ -120,7 +152,8 @@ class SpeakerAudioManager:
             source_id or entry.data.get(CONF_AUDIO_SOURCE_ID) or f"sberhome-audio_{uuid4()}"
         )
         self.http = http
-        self.resolver = resolver or (lambda device: async_resolve_speaker(hass, device))
+        self.resolver = resolver
+        self._addresses = StarOSResolver()
         self._session_factory = session_factory
         self._codec_factory = codec_factory
         self._codec_probe = codec_probe
@@ -316,18 +349,66 @@ class SpeakerAudioManager:
         self._devices[serial] = device
         return device
 
+    async def _probe(self, host: str, device: Any) -> None:
+        from .voice_coexistence import async_check_probe_allowed
+
+        await async_check_probe_allowed(self.hass, host, device.serial, device.product)
+        session = self._new_session(host, device)
+        try:
+            await session.async_probe()
+        finally:
+            await session.async_close()
+
+    async def _resolve(self, device: Any, *, check: bool = False) -> str:
+        """Only retry discovery before any speech or media has been sent."""
+        # Speech and voice preflight already hold the lock. A background
+        # readiness check must not keep it while waiting for discovery.
+        guard = (
+            self._speech_locks.setdefault(device.serial, asyncio.Lock())
+            if check
+            else contextlib.nullcontext()
+        )
+        verified = None
+        rejected: set[str] = set()
+
+        async def probe(host: str) -> bool:
+            nonlocal verified
+            try:
+                async with guard, asyncio.timeout(2):
+                    await self._probe(host, device)
+            except CastCertificateError:
+                rejected.add(host)
+                return False
+            except (OSError, CastProtocolError, WebSocketException):
+                return False
+            verified = host
+            return True
+
+        if self.resolver is not None:
+            host: str = await self.resolver(device)
+        else:
+            try:
+                host = await async_resolve_speaker(
+                    self.hass, device, resolver=self._addresses, probe=probe
+                )
+            except AudioError as error:
+                if rejected and error.code == "audio_unavailable":
+                    raise CastCertificateError("Saved peer certificate changed") from None
+                raise
+            if host in rejected:
+                raise CastCertificateError("Discovered peer certificate changed")
+        if check and verified != host:
+            async with guard:
+                await self._probe(host, device)
+            self._addresses.remember(device.serial, device.product, host)
+        return host
+
     async def _prepare(self, serial: str) -> tuple[Any, str]:
         self._state(serial)
         try:
             device = await self._device(serial)
             await self._check_codec()
-            host = await self.resolver(device)
-            async with self._speech_locks.setdefault(serial, asyncio.Lock()):
-                session = self._new_session(host, device)
-                try:
-                    await session.async_probe()
-                finally:
-                    await session.async_close()
+            host = await self._resolve(device, check=True)
         except AudioError:
             raise
         except CastCertificateError:
@@ -489,6 +570,11 @@ class SpeakerAudioManager:
                     if callable(close):
                         await close()
 
+            # The first frame may have taken seconds to arrive. A lease can
+            # start after the readiness probe and before this direct stream.
+            from .voice_coexistence import async_check_probe_allowed
+
+            await async_check_probe_allowed(self.hass, host, serial, device.product)
             session = self._new_session(host, device)
 
             def progress(frames: int) -> None:
@@ -582,10 +668,15 @@ class SpeakerAudioManager:
                 raise AudioError("voice_busy")
             try:
                 device = await self._device(serial)
-                host = await self.resolver(device)
-                await async_validate_voice_transport(self.hass, host, serial)
+                async with self._speech_locks.setdefault(serial, asyncio.Lock()):
+                    host = await self._resolve(device)
+                await async_validate_voice_transport(
+                    self.hass, host, serial, product=device.product
+                )
             except AudioError:
                 raise
+            except CastCertificateError:
+                raise AudioError("audio_certificate_mismatch") from None
             except AuthError:
                 raise AudioError("audio_auth_required") from None
             except Exception:
@@ -609,7 +700,7 @@ class SpeakerAudioManager:
                 if self._closed:
                     raise AudioError(error_code)
                 device = await self._device(serial)
-                host = await self.resolver(device)
+                host = await self._resolve(device)
                 if self._closed:
                     raise AudioError(error_code)
                 from .voice_coexistence import async_speech_transport
@@ -617,13 +708,19 @@ class SpeakerAudioManager:
                 if borrow_transport and serial in self._tasks:
                     raise AudioError("voice_busy")
                 async with async_speech_transport(
-                    self.hass, host, serial, borrow_transport=borrow_transport
+                    self.hass,
+                    host,
+                    serial,
+                    product=device.product,
+                    borrow_transport=borrow_transport,
                 ) as ws_factory:
                     if self._closed:
                         raise AudioError(error_code)
                     session = self._new_session(host, device, ws_factory=ws_factory)
                     try:
-                        return await operation(session)
+                        result = await operation(session)
+                        self._addresses.remember(serial, device.product, host)
+                        return result
                     finally:
                         await session.async_close()
         except AudioError:

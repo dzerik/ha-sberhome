@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from base64 import urlsafe_b64encode
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -15,26 +17,79 @@ from salute_mapper.origin import ExportIndex, HubDevice
 from ..const import DOMAIN
 
 
+def _gateway_suffix(value: str) -> str:
+    """Canonical Gateway identifier for a local value. Do not decode remote IDs."""
+    return urlsafe_b64encode(value.encode()).decode("ascii").rstrip("=")
+
+
+@dataclass(frozen=True, slots=True)
+class BridgeInventory:
+    """Identifiers that can establish absence even when the hub has no children."""
+
+    login: str = field(repr=False)
+    known: frozenset[str]
+
+    def controller(self, rows: list[HubDevice]) -> HubDevice | None:
+        """The mapper confirms a hub only after it recognizes at least one child."""
+        suffix = _gateway_suffix(self.login)
+        roots = [
+            row
+            for row in rows
+            if not row.parent_id
+            and row.scope
+            and (row.category == "hub" or row.model == "hub")
+            and (row.external_id or "").partition("::")[2] == suffix
+        ]
+        return roots[0] if len(roots) == 1 else None
+
+    def absent(self, rows: list[HubDevice]) -> set[str]:
+        """An exact ID anywhere in the inventory rules out a claim of absence.
+
+        A wrong parent or namespace is not enough to prove presence either.
+        Only the mapper can positively identify a child of the selected hub.
+        """
+        observed = {(row.external_id or "").partition("::")[2] for row in rows}
+        return {eid for eid in self.known if _gateway_suffix(f"{self.login}-{eid}") not in observed}
+
+
+@dataclass(frozen=True, slots=True)
+class ExportSnapshot:
+    index: ExportIndex
+    bridges: list[BridgeInventory | None]
+    rows: list[HubDevice]
+
+
 def local_exports(hass: HomeAssistant, devices: Mapping[str, DeviceDto]) -> ExportIndex:
     """Compare complete inventories once per request, including exports selected by label rules."""
+    return export_snapshot(hass, devices).index
+
+
+def export_snapshot(hass: HomeAssistant, devices: Mapping[str, DeviceDto]) -> ExportSnapshot:
+    """Read each Bridge entry once. Older versions can lack confirmation metadata."""
     exports = ExportIndex()
+    bridges: list[BridgeInventory | None] = []
     for entry in hass.config_entries.async_entries("sber_mqtt_bridge"):
         bridge = getattr(getattr(entry, "runtime_data", None), "bridge", None)
         if bridge is None:
             continue
-        known = set(getattr(bridge, "cloud_known_entities", ()))
+        confirmed = getattr(bridge, "cloud_known_entities", None)
+        known = set(confirmed or ())
+        enabled = getattr(bridge, "enabled_entity_ids", None)
         login = entry.data.get("sber_login")
-        entities = getattr(bridge, "entities", {})
-        overrides = getattr(bridge, "redefinitions", {})
-        for key in getattr(bridge, "enabled_entity_ids", ()):
-            entity = entities.get(key)
+        entities = getattr(bridge, "entities", None)
+        overrides = getattr(bridge, "redefinitions", None) or {}
+        trusted = set()
+        for key in enabled or ():
+            entity = entities.get(key) if entities is not None else None
+            if key in known and entity is not None:
+                trusted.add(key)
             hardware = getattr(entity, "linked_device", None) or {}
             name = getattr(entity, "name", "")
             if name == getattr(entity, "original_name", None):
                 name = hardware.get("name") or name
             exports.add(
                 key,
-                known=key in known and entity is not None,
+                known=key in trusted,
                 bridge_id=entry.entry_id,
                 mqtt_login=login if isinstance(login, str) else None,
                 prefix=getattr(bridge, "ha_serial_prefix", None),
@@ -45,7 +100,16 @@ def local_exports(hass: HomeAssistant, devices: Mapping[str, DeviceDto]) -> Expo
                 manufacturer=hardware.get("manufacturer") or "Unknown",
                 model=hardware.get("model") or "Unknown",
             )
-    exports.index_hubs(
+        bridges.append(
+            BridgeInventory(login, frozenset(trusted))
+            if isinstance(login, str)
+            and login
+            and confirmed is not None
+            and enabled is not None
+            and entities is not None
+            else None
+        )
+    rows = [
         HubDevice(
             key=key,
             category=resolve_device_category(dto) or "",
@@ -56,8 +120,9 @@ def local_exports(hass: HomeAssistant, devices: Mapping[str, DeviceDto]) -> Expo
             external_id=dto.external_id,
         )
         for key, dto in devices.items()
-    )
-    return exports
+    ]
+    exports.index_hubs(rows)
+    return ExportSnapshot(exports, bridges, rows)
 
 
 def origin_fields(

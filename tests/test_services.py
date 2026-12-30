@@ -441,6 +441,28 @@ async def test_reload_intents_invalid_yaml_raises_validation_error(
     assert exc_info.value.translation_placeholders["error"]
 
 
+async def test_duplicate_scenario_id_is_localized(hass: HomeAssistant) -> None:
+    await _setup(hass)
+    _entry(hass, loaded=True)
+    intents = [
+        {
+            "name": slug,
+            "slug": slug,
+            "scenario_id": "one",
+            "phrases": ["test"],
+            "actions": [{"type": "ha_event_only"}],
+        }
+        for slug in ("first", "second")
+    ]
+    with (
+        _patch_yaml(return_value={DOMAIN: {"intents": intents}}),
+        pytest.raises(ServiceValidationError) as exc_info,
+    ):
+        await _call(hass, "reload_intents")
+    assert exc_info.value.translation_key == "yaml_duplicate_scenario_id"
+    assert exc_info.value.translation_placeholders == {"slug": "second"}
+
+
 async def test_reload_intents_reconcile_failure_raises(hass: HomeAssistant) -> None:
     await _setup(hass)
     _entry_obj, coord = _entry(hass, loaded=True)
@@ -563,6 +585,7 @@ NEW_EXCEPTION_KEYS = {
     "config_entry_not_loaded": {"title"},
     "yaml_unavailable": {"error"},
     "yaml_invalid": {"error"},
+    "yaml_duplicate_scenario_id": {"slug"},
     "intents_reconcile_failed": {"count", "intents"},
     "speakers_not_found": set(),
     "no_speakers_in_home": {"home"},

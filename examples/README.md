@@ -5,7 +5,7 @@
 Выполните команды из корня SberHome в отдельном окружении Python.
 
 ```bash
-python -m pip install 'salute-client[home]==0.4.7'
+python -m pip install 'salute-client[home]==0.5.0'
 python examples/list_devices.py
 python examples/ws_listen.py
 ```
