@@ -2,7 +2,7 @@ pytest>=8.0
 pytest-asyncio>=0.23
 pytest-homeassistant-custom-component>=0.13.316
 # The test plugin still patches habluetooth.util.recover_adapter.
-habluetooth<10
+habluetooth<11
 ruff>=0.17.8
 av>=16.0.1,<20.0.0
 websockets>=14.0
