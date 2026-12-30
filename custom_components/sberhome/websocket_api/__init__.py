@@ -48,6 +48,7 @@ from .intents import (
     ws_test_intent,
     ws_update_intent,
 )
+from .inventory import ws_bridge_inventory
 from .listeners import ws_list_listeners
 from .log import ws_clear_message_log, ws_message_log, ws_subscribe_messages
 from .pairing import (
@@ -103,6 +104,7 @@ from .voice import ws_voice_send_audio, ws_voice_send_text, ws_voice_status
 _LOGGER = logging.getLogger(__name__)
 
 _COMMANDS = (
+    ws_bridge_inventory,
     ws_voice_status,
     ws_voice_send_text,
     ws_voice_send_audio,
@@ -219,6 +221,7 @@ __all__ = [
     "ws_ensure_tts_surrogate",
     "ws_export_config",
     "ws_force_refresh",
+    "ws_bridge_inventory",
     "ws_get_devices",
     "ws_get_settings",
     "ws_capabilities",

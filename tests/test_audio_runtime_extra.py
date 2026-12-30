@@ -140,6 +140,40 @@ async def runtime_factory(hass):
         await owner.async_close()
 
 
+async def test_lease_taken_during_first_frame_aborts_before_opening_stream(
+    runtime_factory, hass, monkeypatch
+):
+    from homeassistant.config_entries import ConfigEntryState
+
+    env = runtime_factory(options={"audio_output": {"SN1": True}})
+    ctrl = SimpleNamespace(staros_transport_busy=False, connected=False)
+    entry = SimpleNamespace(
+        data={"device_id": "SN1", "host": "192.0.2.7"},
+        entry_id="test",
+        state=ConfigEntryState.LOADED,
+        runtime_data=ctrl,
+    )
+    entries = hass.config_entries.async_entries
+    monkeypatch.setattr(
+        hass.config_entries,
+        "async_entries",
+        lambda domain=None, *a, **kw: (
+            [entry] if domain == "sboom_ha" else entries(domain, *a, **kw)
+        ),
+    )
+    source = env.source_factory("https://example.test/stream")
+
+    async def delayed_frame(self):
+        ctrl.staros_transport_busy = True
+        yield b"x" * 160
+
+    monkeypatch.setattr(type(source), "__aiter__", delayed_frame)
+    with pytest.raises(AudioError, match="voice_transport_busy"):
+        await env.owner.async_play("SN1", "https://example.test/stream")
+    assert len(env.sessions) == 1
+    assert env.sources[-1].closed.is_set()
+
+
 async def test_saved_enabled_restart_probes_silently_and_keeps_source_identity(runtime_factory):
     env = runtime_factory(
         options={"audio_output": {"SN1": True}}, data={"audio_source_id": "sberhome-audio_saved"}

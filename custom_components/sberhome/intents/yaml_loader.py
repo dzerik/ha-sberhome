@@ -108,6 +108,7 @@ _SLUG_SCHEMA = vol.All(str, vol.Match(_SLUG_RE))
 _INTENT_SCHEMA = vol.Schema(
     {
         vol.Optional("slug"): _SLUG_SCHEMA,
+        vol.Optional("scenario_id"): vol.All(str, vol.Match(r"^[A-Za-z0-9_-]+$")),
         vol.Required("name"): vol.All(str, vol.Length(min=1)),
         vol.Required("phrases"): vol.All([str], vol.Length(min=1)),
         vol.Optional("enabled", default=True): bool,
@@ -125,6 +126,14 @@ _INTENT_SCHEMA = vol.Schema(
 INTENTS_SCHEMA = vol.Schema([_INTENT_SCHEMA])
 
 
+class DuplicateScenarioId(ValueError):
+    """Two YAML definitions claim the same cloud scenario."""
+
+    def __init__(self, slug: str) -> None:
+        self.slug = slug
+        super().__init__(f"YAML: duplicate scenario_id for slug {slug!r}")
+
+
 def load_intents_from_config(raw: list[dict[str, Any]]) -> list[IntentSpec]:
     """Распарсить already-validated YAML-список в `IntentSpec`-ы.
 
@@ -139,6 +148,7 @@ def load_intents_from_config(raw: list[dict[str, Any]]) -> list[IntentSpec]:
         ValueError: если в списке два intent'а с одинаковым slug.
     """
     seen_slugs: dict[str, str] = {}
+    scenario_ids: set[str] = set()
     specs: list[IntentSpec] = []
 
     for entry in raw:
@@ -151,6 +161,11 @@ def load_intents_from_config(raw: list[dict[str, Any]]) -> list[IntentSpec]:
                 f"Задайте уникальный явный slug в одном из intent-ов."
             )
         seen_slugs[slug] = name
+        scenario_id = entry.get("scenario_id")
+        if scenario_id:
+            if scenario_id in scenario_ids:
+                raise DuplicateScenarioId(slug)
+            scenario_ids.add(scenario_id)
 
         actions = [
             IntentAction(
@@ -169,7 +184,7 @@ def load_intents_from_config(raw: list[dict[str, Any]]) -> list[IntentSpec]:
             yaml_home_hint["yaml_home_name"] = str(entry["home"])
 
         spec = IntentSpec(
-            id=None,  # будет заполнен после первого create
+            id=scenario_id,
             name=name,
             phrases=list(entry["phrases"]),
             actions=actions,

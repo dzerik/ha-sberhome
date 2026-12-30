@@ -18,6 +18,17 @@ VALID_MINIMAL = [
     }
 ]
 
+
+def test_scenario_id_is_explicit_and_unique():
+    raw = {**VALID_MINIMAL[0], "scenario_id": "id-1"}
+    [spec] = load_intents_from_config(INTENTS_SCHEMA([raw]))
+    assert spec.id == "id-1"
+    with pytest.raises(ValueError, match="duplicate scenario_id"):
+        load_intents_from_config(INTENTS_SCHEMA([raw, {**raw, "slug": "other"}]))
+    with pytest.raises(vol.Invalid):
+        INTENTS_SCHEMA([{**raw, "scenario_id": "../other"}])
+
+
 VALID_FULL = [
     {
         "slug": "evening",

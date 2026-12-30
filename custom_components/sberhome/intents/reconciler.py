@@ -6,9 +6,9 @@
 2. Запрашиваем все intent'ы из Sber.
 3. Делим их на:
 
-   - **HA-managed** (description содержит маркер `slug=<x>`) →
-     mapping ``slug → IntentSpec`` для update-detection.
-   - **User-created** (без маркера) — не трогаем.
+   - Управляемые сценарии узнаём по сохранённому ID или маркеру описания.
+   - Для привязки ранее созданного сценария можно указать scenario_id в YAML.
+   - Совпадение имени само по себе не даёт разрешения на запись.
 
 4. Для каждого YAML intent'а:
 
@@ -182,10 +182,57 @@ def _actions_multiset(actions: list) -> list[str]:
     )
 
 
+async def _linked_intent(
+    service: IntentService,
+    spec: IntentSpec,
+    slug: str,
+    home_id: str | None,
+    by_id: dict[str, IntentSpec],
+    markers: dict[str, set[str]],
+    bindings: dict[str, str],
+) -> IntentSpec | None:
+    """Resolve ownership by ID, never by display name or supported action types."""
+    ids = set(markers.get(slug, ()))
+    if slug in bindings:
+        ids.add(bindings[slug])
+    if not spec.id and len(ids) > 1:
+        raise ValueError("Multiple scenarios for this slug. Set scenario_id in YAML.")
+    target = spec.id or next(iter(ids), None)
+    if target:
+        saved = by_id.get(target)
+        if saved is None:
+            # The list can be incomplete or lag behind a successful write.
+            saved = await service.get_intent(target)
+            if not saved or saved.id != target:
+                raise ValueError("Cannot verify the linked scenario")
+        marker = parse_slug_from_description(saved.description)
+        if marker not in (None, slug) or any(
+            other != slug and sid == target for other, sid in bindings.items()
+        ):
+            raise ValueError("Scenario already belongs to another YAML slug")
+        return saved
+
+    # Legacy installations may have several unmarked copies. Even an exact
+    # name match must not silently give YAML ownership of a user's scenario.
+    for item in by_id.values():
+        if not item.name.strip():
+            raise ValueError("Cannot prove absence with an unnamed scenario")
+        if (
+            item.name.strip() == spec.name.strip()
+            and (not home_id or not item.home_id or item.home_id == home_id)
+            and not parse_slug_from_description(item.description)
+            and item.id not in bindings.values()
+        ):
+            raise ValueError("Unlinked scenario with the same name. Set scenario_id in YAML.")
+    return None
+
+
 async def reconcile_intents(
     service: IntentService,
     yaml_specs: list[IntentSpec],
     homes: list[UnionDto] | None = None,
+    *,
+    bindings: dict[str, str] | None = None,
 ) -> ReconcileReport:
     """Применить YAML-конфигурацию intents к Sber.
 
@@ -194,6 +241,7 @@ async def reconcile_intents(
             `coordinator.client.scenarios`).
         yaml_specs: список IntentSpec из ``yaml_loader.load_intents_from_config``
             с ``raw_extras["yaml_slug"]``.
+        bindings: сохранённые в записи HA связи slug и ID. Обновляются на месте.
         homes: список домов из state_cache.get_homes() для резолюции
             `yaml_home`/`yaml_home_id`. Если None — все intent'ы пойдут
             без явного home_id (Sber выберет default-дом сам).
@@ -206,7 +254,7 @@ async def reconcile_intents(
 
     # 1. Снапшот всех intent'ов из Sber.
     try:
-        existing = await service.list_intents()
+        existing = await service.list_intents(require_complete=True)
     except Exception as err:
         _LOGGER.exception("Reconciler: list_intents failed, aborting")
         for spec in yaml_specs:
@@ -215,12 +263,15 @@ async def reconcile_intents(
             )
         return report
 
-    # 2. HA-managed mapping by slug.
-    managed_by_slug: dict[str, IntentSpec] = {}
-    for sb in existing:
-        slug = parse_slug_from_description(sb.description)
-        if slug is not None and sb.id is not None:
-            managed_by_slug[slug] = sb
+    # 2. A missing description does not invalidate previously confirmed ownership.
+    if bindings is None:
+        bindings = {}
+    by_id = {sb.id: sb for sb in existing if sb.id}
+    markers: dict[str, set[str]] = {}
+    for sid, sb in by_id.items():
+        marker = parse_slug_from_description(sb.description)
+        if marker is not None:
+            markers.setdefault(marker, set()).add(sid)
 
     yaml_slugs = {spec.raw_extras.get("yaml_slug", "") for spec in yaml_specs}
 
@@ -241,12 +292,16 @@ async def reconcile_intents(
             continue
 
         prepared = _prepare_for_sber(spec, slug, home_id)
-        existing_spec = managed_by_slug.get(slug)
-
         try:
+            existing_spec = await _linked_intent(
+                service, spec, slug, home_id, by_id, markers, bindings
+            )
             if existing_spec is None:
                 # CREATE
                 created = await service.create_intent(prepared)
+                if not created.id:
+                    raise ValueError("Create response did not contain a scenario ID")
+                bindings[slug] = created.id
                 report.created.append(slug)
                 _LOGGER.info(
                     "YAML intent created: slug=%s name=%r id=%s",
@@ -255,12 +310,15 @@ async def reconcile_intents(
                     created.id,
                 )
             else:
+                # Only commit ownership after a successful write or an exact match.
+                assert existing_spec.id is not None
                 # UPDATE — но сначала проверим эквивалентность. Дом сравниваем,
                 # только если он задан в YAML явно: у спеки из YAML своего
                 # home_id нет (он в raw_extras), и без подстановки перенос
                 # сценария в другой дом через YAML никогда не применялся.
                 explicit_home = home_id if _has_explicit_home(spec) else None
                 if _spec_equivalent(replace(spec, home_id=explicit_home), existing_spec):
+                    bindings[slug] = existing_spec.id
                     report.unchanged.append(slug)
                     _LOGGER.debug(
                         "YAML intent unchanged: slug=%s (Sber state matches YAML)",
@@ -288,6 +346,7 @@ async def reconcile_intents(
                     raw_extras={**existing_spec.raw_extras, **prepared.raw_extras},
                 )
                 await service.update_intent(existing_spec.id, prepared_with_extras)
+                bindings[slug] = existing_spec.id
                 report.updated.append(slug)
                 _LOGGER.info(
                     "YAML intent updated: slug=%s name=%r id=%s",
@@ -300,8 +359,9 @@ async def reconcile_intents(
             _LOGGER.exception("YAML intent failed: slug=%s", slug)
 
     # 4. Orphan'ы — HA-managed без YAML-counterpart (additive: НЕ удаляем).
-    for slug, sb in managed_by_slug.items():
-        if slug not in yaml_slugs:
+    for slug in sorted((markers.keys() | bindings.keys()) - yaml_slugs):
+        sid = bindings.get(slug) or next(iter(markers[slug]))
+        if (sb := by_id.get(sid)) is not None:
             report.orphans.append(slug)
             _LOGGER.warning(
                 "YAML reconcile: orphan HA-managed intent slug=%s name=%r "

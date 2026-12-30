@@ -1,11 +1,11 @@
 [project]
 name = "ha-sberhome"
-version = "7.1.0rc3"
+version = "7.1.0rc7"
 description = "Home Assistant integration for Sber smart home (Салют)"
 requires-python = ">=3.13"
 dependencies = [
     "salute-c2c-spec==0.2.5",
-    "salute-client[audio,cast,home]==0.4.7",
+    "salute-client[audio,cast,home]==0.5.0",
     "salute-mapper==1.5.0",
     "salute-scenarios==0.2.3",
 ]
